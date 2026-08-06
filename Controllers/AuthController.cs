@@ -194,6 +194,10 @@ namespace ElearningAPI.Controllers
             if (user.PasswordHash != PasswordHasher.Hash(dto.Password))
                 return Unauthorized("Invalid password");
 
+            // Mise à jour de la dernière connexion
+            user.LastConnectedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+
             // Activer le compte si première connexion
             if (!user.IsActive)
             {

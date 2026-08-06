@@ -37,6 +37,8 @@ namespace ElearningAPI.Controllers
                     UserType = u.UserType,
                     AvatarUrl = u.AvatarUrl,
                     CreatedAt = u.CreatedAt,
+                    LastConnectedAt = u.LastConnectedAt,
+                    LastActivityAt = u.LastActivityAt,
                     IsActive = u.IsActive,
 
                     // Champs Student mis à null pour les admins
@@ -64,7 +66,9 @@ namespace ElearningAPI.Controllers
                     Role = s.Role,
                     UserType = "Student",
                     AvatarUrl = s.AvatarUrl,
-                    CreatedAt = DateTime.UtcNow, // Students don't have CreatedAt
+                    CreatedAt = s.CreatedAt,
+                    LastConnectedAt = s.LastConnectedAt,
+                    LastActivityAt = s.LastActivityAt,
                     IsActive = s.IsActive,
 
                     Country = s.Country,

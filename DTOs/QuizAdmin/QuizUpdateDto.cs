@@ -1,0 +1,7 @@
+﻿public class QuizUpdateDto
+{
+    public string Title { get; set; }
+    public int DurationMinutes { get; set; }
+    public Guid SubjectId { get; set; }
+    public Guid LevelId { get; set; }
+}

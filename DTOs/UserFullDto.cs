@@ -15,6 +15,10 @@
         public string? AvatarUrl { get; set; }
         public DateTime CreatedAt { get; set; }
 
+        public DateTime? LastConnectedAt { get; set; }
+
+        public DateTime? LastActivityAt { get; set; }
+
         // Student-specific
         public string? Country { get; set; }
         public string? Region { get; set; }

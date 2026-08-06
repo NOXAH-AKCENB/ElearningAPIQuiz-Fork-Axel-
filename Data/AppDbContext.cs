@@ -39,6 +39,9 @@ public class AppDbContext : DbContext
     public DbSet<Level> Levels { get; set; }
     public DbSet<Subject> Subjects { get; set; }
 
+    // NEW: Guest Epreuve Attempts
+    public DbSet<GuestEpreuveAttempt> GuestEpreuveAttempts { get; set; }
+
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -227,5 +227,49 @@ namespace ElearningAPI.Controllers.Admin
                 AverageTimeUsed = avgTime
             });
         }
+
+        // ----------------------------------------------------
+        // 8. UPDATE QUIZ (Admin)
+        // ----------------------------------------------------
+        [HttpPut("{quizId}")]
+        public async Task<IActionResult> UpdateQuiz(Guid quizId, QuizUpdateDto dto)
+        {
+            var quiz = await _db.Quizzes.FirstOrDefaultAsync(q => q.Id == quizId);
+            if (quiz == null)
+                return NotFound("Quiz not found");
+
+            // Vérifier la matière
+            var subject = await _db.Subjects.FindAsync(dto.SubjectId);
+            if (subject == null)
+                return BadRequest("Invalid subjectId");
+
+            // Vérifier le niveau
+            var level = await _db.Levels.FindAsync(dto.LevelId);
+            if (level == null)
+                return BadRequest("Invalid levelId");
+
+            // Mise à jour
+            quiz.Title = dto.Title;
+            quiz.DurationMinutes = dto.DurationMinutes;
+            quiz.SubjectId = dto.SubjectId;
+            quiz.LevelId = dto.LevelId;
+
+            await _db.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = "Quiz updated successfully",
+                quiz = new
+                {
+                    quiz.Id,
+                    quiz.Title,
+                    quiz.DurationMinutes,
+                    quiz.SubjectId,
+                    quiz.LevelId
+                }
+            });
+        }
+
+
     }
 }

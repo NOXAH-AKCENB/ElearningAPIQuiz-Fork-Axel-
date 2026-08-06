@@ -115,7 +115,7 @@ namespace ElearningAPI.Controllers
                 query = query.Where(e => e.Year == year.Value);
 
             var list = await query
-                .OrderByDescending(e => e.Year)
+                .OrderBy(e => e.Title.ToLower())   // 🔥 TRI ALPHABÉTIQUE PAR TITRE
                 .Select(e => new EpreuveResponseDto
                 {
                     Id = e.Id,
@@ -132,16 +132,29 @@ namespace ElearningAPI.Controllers
         }
 
         // ----------------------------------------------------
-        // 3. GET CORRECTED EPREUVES (PUBLIC, LIMIT 5)
+        // 3. GET CORRECTED EPREUVES (PUBLIC, LIMIT 3 FOR GUESTS)
         // ----------------------------------------------------
         [HttpGet("corrected/public")]
         public async Task<IActionResult> GetCorrectedPublic()
         {
+            var isAuthenticated = User.Identity?.IsAuthenticated ?? false;
+
+            if (!isAuthenticated)
+            {
+                var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+                int count = await _context.GuestEpreuveAttempts
+                    .CountAsync(a => a.IpAddress == ip);
+
+                if (count >= 3)
+                    return Unauthorized("Veuillez vous connecter pour continuer.");
+            }
+
             var list = await _context.Epreuves
                 .Include(e => e.Subject)
                 .Include(e => e.Level)
                 .Where(e => e.IsCorrected)
-                .OrderByDescending(e => e.Year)
+                .OrderBy(e => e.Title.ToLower())
                 .Take(5)
                 .Select(e => new EpreuveResponseDto
                 {
@@ -154,6 +167,24 @@ namespace ElearningAPI.Controllers
                     LevelId = e.LevelId
                 })
                 .ToListAsync();
+
+            // Enregistrer la consultation pour les invités
+            if (!isAuthenticated && list.Any())
+            {
+                var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+                foreach (var ep in list)
+                {
+                    _context.GuestEpreuveAttempts.Add(new GuestEpreuveAttempt
+                    {
+                        IpAddress = ip,
+                        EpreuveId = ep.Id,
+                        ViewedAt = DateTime.UtcNow
+                    });
+                }
+
+                await _context.SaveChangesAsync();
+            }
 
             return Ok(list);
         }
@@ -169,7 +200,7 @@ namespace ElearningAPI.Controllers
                 .Include(e => e.Subject)
                 .Include(e => e.Level)
                 .Where(e => e.IsCorrected)
-                .OrderByDescending(e => e.Year)
+                .OrderBy(e => e.Title.ToLower())   // 🔥 TRI ALPHABÉTIQUE PAR TITRE
                 .Select(e => new EpreuveResponseDto
                 {
                     Id = e.Id,
