@@ -33,4 +33,15 @@ public class Student
     public DateTime? LastConnectedAt { get; set; }
     public DateTime? LastActivityAt { get; set; }
 
+    // PHASE 2 : filière (classe + série) choisie par l'élève = un niveau du catalogue.
+    public Guid? LevelId { get; set; }
+
+    // PHASE 2 : parrainage.
+    public string? ReferralCode { get; set; }
+    public Guid? ReferredById { get; set; }
+
+    // Crédits offerts (parrainage) en plus du pack découverte.
+    public int BonusCorrections { get; set; }
+    public int BonusQuizzes { get; set; }
+
 }

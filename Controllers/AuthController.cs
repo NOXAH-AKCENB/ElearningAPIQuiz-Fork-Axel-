@@ -18,10 +18,12 @@ namespace ElearningAPI.Controllers
         private readonly IConfiguration _config;
         private readonly IEmailService _emailService;
         private readonly int _otpExpirationMinutes;
+        private readonly SubscriptionService _subs;
 
-        public AuthController(AppDbContext db, IConfiguration config, IEmailService emailService)
+        public AuthController(AppDbContext db, IConfiguration config, IEmailService emailService, SubscriptionService subs)
         {
             _db = db;
+            _subs = subs;
             _config = config;
             _emailService = emailService;
             _otpExpirationMinutes = _config.GetValue<int>("OtpSettings:ExpirationMinutes");
@@ -52,6 +54,24 @@ namespace ElearningAPI.Controllers
                 await _db.Users.AnyAsync(u => u.Phone == dto.Phone))
                 return BadRequest("Phone already exists");
 
+            // PHASE 2 : filière et parrain
+            string? className = dto.ClassName;
+            if (dto.LevelId.HasValue)
+            {
+                var level = await _db.Levels.FindAsync(dto.LevelId.Value);
+                if (level == null)
+                    return BadRequest("Filière inconnue.");
+                className = level.Name;
+            }
+
+            Student? referrer = null;
+            if (!string.IsNullOrWhiteSpace(dto.ReferralCode))
+            {
+                var code = dto.ReferralCode.Trim().ToUpperInvariant();
+                referrer = await _db.Students.FirstOrDefaultAsync(s => s.ReferralCode == code);
+                // Un code invalide n'empêche pas l'inscription : il est simplement ignoré.
+            }
+
             // Student
             var student = new Student
             {
@@ -59,10 +79,13 @@ namespace ElearningAPI.Controllers
                 Email = dto.Email,
                 Phone = dto.Phone,
                 PasswordHash = PasswordHasher.Hash(dto.Password),
-                Country = dto.Country,
-                City = dto.City,
-                SchoolName = dto.SchoolName,
-                ClassName = dto.ClassName,
+                Country = dto.Country ?? string.Empty,
+                City = dto.City ?? string.Empty,
+                SchoolName = dto.SchoolName ?? string.Empty,
+                ClassName = className ?? string.Empty,
+                LevelId = dto.LevelId,
+                ReferredById = referrer?.Id,
+                ReferralCode = SubscriptionService.NewReferralCode(),
                 Role = "Student",
                 IsMember = false
             };
@@ -85,6 +108,8 @@ namespace ElearningAPI.Controllers
 
             _db.Users.Add(user);
             await _db.SaveChangesAsync();
+
+            await _subs.RewardReferrerOnSignupAsync(student);
 
             return Ok(new
             {
@@ -261,7 +286,8 @@ namespace ElearningAPI.Controllers
                     country = student.Country,
                     city = student.City,
                     schoolName = student.SchoolName,
-                    className = student.ClassName
+                    className = student.ClassName,
+                    levelId = student.LevelId
                 });
             }
 

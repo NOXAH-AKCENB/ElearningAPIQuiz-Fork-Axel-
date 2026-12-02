@@ -12,5 +12,9 @@ namespace ElearningAPI.DTOs
         public string? SchoolName { get; set; }
         public string? ClassName { get; set; }
 
+        // PHASE 2 : filière (niveau) et code de parrainage (facultatif)
+        public Guid? LevelId { get; set; }
+        public string? ReferralCode { get; set; }
+
     }
 }

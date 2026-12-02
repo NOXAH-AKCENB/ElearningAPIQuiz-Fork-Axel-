@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ElearningAPI.DTOs.Epreuve;
@@ -6,6 +6,8 @@ using ElearningAPI.Models.Epreuve;
 using ElearningAPI.Models.School;
 using ElearningAPI.Helpers;
 using ElearningAPI.Models;
+using ElearningAPI.Models.Billing;
+using ElearningAPI.Services;
 
 namespace ElearningAPI.Controllers
 {
@@ -16,17 +18,20 @@ namespace ElearningAPI.Controllers
         private readonly AppDbContext _context;
         private readonly IWebHostEnvironment _env;
         private readonly IConfiguration _config;
+        private readonly AccessService _access;
 
-        public EpreuveController(AppDbContext context, IWebHostEnvironment env, IConfiguration config)
+        public EpreuveController(AppDbContext context, IWebHostEnvironment env, IConfiguration config, AccessService access)
         {
             _context = context;
             _env = env;
             _config = config;
+            _access = access;
         }
 
         // ----------------------------------------------------
-        // CATALOGUE (PUBLIC) : toutes les épreuves, filtrables
+        // CATALOGUE (PUBLIC) : épreuves filtrables
         // GET /api/Epreuve?levelId=&subjectId=&corrected=&year=&search=
+        // PHASE 2 : un élève ne voit que sa filière (et les filières souscrites).
         // ----------------------------------------------------
         [HttpGet]
         public async Task<IActionResult> GetCatalog(
@@ -38,6 +43,10 @@ namespace ElearningAPI.Controllers
         {
             var query = _context.Epreuves.AsQueryable();
 
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var visible = _access.VisibleLevels(viewer);
+            if (visible != null) query = query.Where(e => visible.Contains(e.LevelId));
+
             if (levelId.HasValue) query = query.Where(e => e.LevelId == levelId.Value);
             if (subjectId.HasValue) query = query.Where(e => e.SubjectId == subjectId.Value);
             if (corrected.HasValue) query = query.Where(e => e.IsCorrected == corrected.Value);
@@ -47,8 +56,6 @@ namespace ElearningAPI.Controllers
                 var term = search.Trim().ToLower();
                 query = query.Where(e => e.Title.ToLower().Contains(term) || e.Subject.Name.ToLower().Contains(term));
             }
-
-            var isAdmin = User.IsInRole("Admin");
 
             var list = await query
                 .OrderByDescending(e => e.Year)
@@ -63,7 +70,13 @@ namespace ElearningAPI.Controllers
                     SubjectName = e.Subject.Name,
                     LevelId = e.LevelId,
                     LevelName = e.Level.Name,
-                    PdfUrl = e.IsCorrected && !isAdmin ? null : e.PdfFile
+                    PdfUrl = null,
+                    SujetId = e.SujetId,
+                    SujetTitle = e.Sujet != null ? e.Sujet.Title : null,
+                    CorrigeId = _context.Epreuves
+                        .Where(c => c.SujetId == e.Id)
+                        .Select(c => (Guid?)c.Id)
+                        .FirstOrDefault()
                 })
                 .ToListAsync();
 
@@ -71,11 +84,10 @@ namespace ElearningAPI.Controllers
         }
 
         // ----------------------------------------------------
-        // OUVRIR UNE ÉPREUVE (PUBLIC + ÉLÈVES)
+        // OUVRIR UNE ÉPREUVE OU UN CORRIGÉ
         // POST /api/Epreuve/{id}/open
-        // - Non corrigée : accès libre pour tous.
-        // - Corrigée : invité limité à GuestLimits:CorrectedEpreuves épreuves distinctes.
-        // - Utilisateur connecté : la consultation est ajoutée à son historique.
+        // Applique les règles d'accès de la phase 2 (AccessService) et renvoie un lien
+        // signé temporaire vers le PDF, ainsi que le lien vers le corrigé / le sujet.
         // ----------------------------------------------------
         [HttpPost("{id}/open")]
         public async Task<IActionResult> OpenEpreuve(Guid id)
@@ -83,43 +95,29 @@ namespace ElearningAPI.Controllers
             var epreuve = await _context.Epreuves
                 .Include(e => e.Subject)
                 .Include(e => e.Level)
+                .Include(e => e.Sujet)
                 .FirstOrDefaultAsync(e => e.Id == id);
 
             if (epreuve == null || string.IsNullOrWhiteSpace(epreuve.PdfFile))
                 return NotFound("Epreuve not found");
 
-            int? remaining = null;
-            var userId = User.GetUserId();
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var itemType = epreuve.IsCorrected ? ResourceAccess.TypeCorrige : ResourceAccess.TypeEpreuve;
+            var decision = await _access.CheckAsync(viewer, itemType, epreuve.Id, epreuve.LevelId, register: true);
 
-            if (userId != null)
+            if (!decision.Allowed)
+                return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
+
+            if (viewer.UserId != null && !viewer.IsAdmin)
             {
-                _context.EpreuveViews.Add(new EpreuveView { UserId = userId.Value, EpreuveId = id });
+                _context.EpreuveViews.Add(new EpreuveView { UserId = viewer.UserId.Value, EpreuveId = id });
                 await _context.SaveChangesAsync();
             }
-            else if (epreuve.IsCorrected)
-            {
-                var ip = GuestAccess.ClientIp(HttpContext);
-                var limit = GuestAccess.CorrectedEpreuvesLimit(_config);
 
-                var viewed = await _context.GuestEpreuveAttempts
-                    .Where(a => a.IpAddress == ip)
-                    .Select(a => a.EpreuveId)
-                    .Distinct()
-                    .ToListAsync();
-
-                if (!viewed.Contains(id))
-                {
-                    if (viewed.Count >= limit)
-                        return StatusCode(StatusCodes.Status403Forbidden, GuestAccess.LimitReached(
-                            "Créez un compte gratuit pour consulter plus d'épreuves corrigées.", limit));
-
-                    _context.GuestEpreuveAttempts.Add(new GuestEpreuveAttempt { IpAddress = ip, EpreuveId = id });
-                    await _context.SaveChangesAsync();
-                    viewed.Add(id);
-                }
-
-                remaining = Math.Max(0, limit - viewed.Count);
-            }
+            var corrige = await _context.Epreuves
+                .Where(c => c.SujetId == epreuve.Id)
+                .Select(c => new { c.Id, c.Title })
+                .FirstOrDefaultAsync();
 
             return Ok(new
             {
@@ -127,11 +125,65 @@ namespace ElearningAPI.Controllers
                 title = epreuve.Title,
                 year = epreuve.Year,
                 isCorrected = epreuve.IsCorrected,
+                subjectId = epreuve.SubjectId,
                 subjectName = epreuve.Subject.Name,
+                levelId = epreuve.LevelId,
                 levelName = epreuve.Level.Name,
-                pdfUrl = epreuve.PdfFile,
-                guestRemaining = remaining
+                pdfUrl = PdfLinks.Create(epreuve.Id, _config),
+                corrigeId = corrige?.Id,
+                sujetId = epreuve.SujetId,
+                sujetTitle = epreuve.Sujet?.Title,
+                unlimited = decision.Unlimited,
+                remaining = decision.Unlimited ? null : decision.Remaining,
+                limit = decision.Unlimited ? null : decision.Limit,
+                // compatibilité phase 1
+                guestRemaining = viewer.IsGuest ? decision.Remaining : null
             });
+        }
+
+        // ----------------------------------------------------
+        // ACCÈS À UN CORRIGÉ (aperçu, sans consommer de quota)
+        // GET /api/Epreuve/{id}/access
+        // ----------------------------------------------------
+        [HttpGet("{id}/access")]
+        public async Task<IActionResult> GetAccess(Guid id)
+        {
+            var epreuve = await _context.Epreuves.FirstOrDefaultAsync(e => e.Id == id);
+            if (epreuve == null) return NotFound("Epreuve not found");
+
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var itemType = epreuve.IsCorrected ? ResourceAccess.TypeCorrige : ResourceAccess.TypeEpreuve;
+            var d = await _access.CheckAsync(viewer, itemType, epreuve.Id, epreuve.LevelId, register: false);
+
+            return Ok(new
+            {
+                allowed = d.Allowed,
+                code = d.Code,
+                message = d.Message,
+                unlimited = d.Unlimited,
+                remaining = d.Remaining,
+                limit = d.Limit,
+                levelId = epreuve.LevelId
+            });
+        }
+
+        // ----------------------------------------------------
+        // FICHIER PDF via lien signé
+        // GET /api/Epreuve/{id}/file?exp=&sig=
+        // ----------------------------------------------------
+        [HttpGet("{id}/file")]
+        public async Task<IActionResult> GetFile(Guid id, [FromQuery] long exp, [FromQuery] string? sig)
+        {
+            if (!PdfLinks.Verify(id, exp, sig, _config))
+                return StatusCode(StatusCodes.Status403Forbidden, "Lien expiré ou invalide.");
+
+            var pdf = await _context.Epreuves.Where(e => e.Id == id).Select(e => e.PdfFile).FirstOrDefaultAsync();
+            var path = string.IsNullOrWhiteSpace(pdf) ? null : ResolveUploadPath(pdf);
+            if (path == null || !System.IO.File.Exists(path))
+                return NotFound("Fichier introuvable");
+
+            Response.Headers.CacheControl = "private, max-age=3600";
+            return PhysicalFile(path, "application/pdf", enableRangeProcessing: true);
         }
 
         // ----------------------------------------------------
@@ -146,7 +198,8 @@ namespace ElearningAPI.Controllers
             [FromForm] int? year,
             [FromForm] Guid subjectId,
             [FromForm] Guid levelId,
-            [FromForm] bool isCorrected)
+            [FromForm] bool isCorrected,
+            [FromForm] Guid? sujetId)
         {
             if (file == null || file.Length == 0)
                 return BadRequest("Aucun fichier fourni.");
@@ -162,11 +215,14 @@ namespace ElearningAPI.Controllers
             if (level == null)
                 return BadRequest("Invalid levelId");
 
+            var linkError = await ValidateSujetLinkAsync(null, isCorrected, sujetId, subjectId, levelId);
+            if (linkError != null) return linkError;
+
             var uploadsPath = Path.Combine(_env.ContentRootPath, "Uploads", "Epreuves");
             if (!Directory.Exists(uploadsPath))
                 Directory.CreateDirectory(uploadsPath);
 
-            // FORMATAGE DU NOM DE FICHIER
+            // FORMATAGE DU NOM DE FICHIER (suffixe aléatoire : nom non devinable, pas d'écrasement)
             var safeTitle = SafeSegment(title);
             var safeSubject = SafeSegment(subject.Name);
             var safeLevel = SafeSegment(level.Name);
@@ -174,7 +230,7 @@ namespace ElearningAPI.Controllers
             var correctedLabel = isCorrected ? "Corrigé" : "Non_Corrigé";
             var extension = ".pdf";
 
-            var fileName = $"{safeTitle}_{safeYear}_{safeLevel}_{safeSubject}_{correctedLabel}{extension}";
+            var fileName = $"{safeTitle}_{safeYear}_{safeLevel}_{safeSubject}_{correctedLabel}_{Guid.NewGuid():N}{extension}";
             var filePath = Path.Combine(uploadsPath, fileName);
 
             using (var stream = new FileStream(filePath, FileMode.Create))
@@ -189,6 +245,7 @@ namespace ElearningAPI.Controllers
                 SubjectId = subjectId,
                 LevelId = levelId,
                 IsCorrected = isCorrected,
+                SujetId = isCorrected ? sujetId : null,
                 PdfFile = publicUrl
             };
 
@@ -211,6 +268,7 @@ namespace ElearningAPI.Controllers
         // 2. GET UNCORRECTED EPREUVES (PUBLIC)
         // ----------------------------------------------------
         [HttpGet("uncorrected")]
+        [Authorize(Roles = "Admin")] // PHASE 2 : ancienne route de l'app mobile, contournait les quotas
         public async Task<IActionResult> GetUncorrected(
             [FromQuery] Guid? subjectId,
             [FromQuery] Guid? levelId,
@@ -252,6 +310,7 @@ namespace ElearningAPI.Controllers
         // 3. GET CORRECTED EPREUVES (PUBLIC, LIMIT 3 FOR GUESTS)
         // ----------------------------------------------------
         [HttpGet("corrected/public")]
+        [Authorize(Roles = "Admin")] // PHASE 2 : ancienne route de l'app mobile, contournait les quotas
         public async Task<IActionResult> GetCorrectedPublic()
         {
             var isAuthenticated = User.Identity?.IsAuthenticated ?? false;
@@ -310,7 +369,7 @@ namespace ElearningAPI.Controllers
         // 4. GET CORRECTED EPREUVES (PRIVATE)
         // ----------------------------------------------------
         [HttpGet("corrected")]
-        [Authorize]
+        [Authorize(Roles = "Admin")] // PHASE 2 : ancienne route de l'app mobile, contournait les quotas
         public async Task<IActionResult> GetCorrectedPrivate()
         {
             var list = await _context.Epreuves
@@ -377,6 +436,15 @@ namespace ElearningAPI.Controllers
             if (level == null)
                 return BadRequest("Invalid levelId");
 
+            var linkError = await ValidateSujetLinkAsync(epreuve.Id, dto.IsCorrected, dto.SujetId, dto.SubjectId, dto.LevelId);
+            if (linkError != null) return linkError;
+
+            // Un sujet qui devient corrigé perd son propre corrigé (un corrigé ne se corrige pas).
+            if (dto.IsCorrected && !epreuve.IsCorrected)
+                await _context.Epreuves.Where(c => c.SujetId == epreuve.Id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.SujetId, (Guid?)null));
+
+            epreuve.SujetId = dto.IsCorrected ? dto.SujetId : null;
             epreuve.Title = dto.Title;
             epreuve.Year = dto.Year;
             epreuve.SubjectId = dto.SubjectId;
@@ -407,7 +475,7 @@ namespace ElearningAPI.Controllers
                 var correctedLabel = dto.IsCorrected ? "Corrected" : "Not_Corrected";
                 var extension = ".pdf";
 
-                var fileName = $"{safeTitle}_{safeYear}_{safeLevel}_{safeSubject}_{correctedLabel}{extension}";
+                var fileName = $"{safeTitle}_{safeYear}_{safeLevel}_{safeSubject}_{correctedLabel}_{Guid.NewGuid():N}{extension}";
                 var filePath = Path.Combine(uploadsPath, fileName);
 
                 using (var stream = new FileStream(filePath, FileMode.Create))
@@ -437,6 +505,34 @@ namespace ElearningAPI.Controllers
         // ----------------------------------------------------
         // HELPERS
         // ----------------------------------------------------
+
+        /// <summary>
+        /// Un corrigé peut être lié à un sujet non corrigé de la même matière et du même niveau,
+        /// qui n'a pas déjà un autre corrigé.
+        /// </summary>
+        private async Task<IActionResult?> ValidateSujetLinkAsync(Guid? corrigeId, bool isCorrected, Guid? sujetId, Guid subjectId, Guid levelId)
+        {
+            if (!sujetId.HasValue) return null;
+            if (!isCorrected)
+                return BadRequest("Seul un corrigé peut être lié à un sujet.");
+
+            var sujet = await _context.Epreuves.FirstOrDefaultAsync(e => e.Id == sujetId.Value);
+            if (sujet == null || sujet.Id == corrigeId)
+                return BadRequest("Sujet introuvable.");
+            if (sujet.IsCorrected)
+                return BadRequest("Le sujet choisi est lui-même un corrigé.");
+            if (sujet.SubjectId != subjectId || sujet.LevelId != levelId)
+                return BadRequest("Le sujet doit avoir la même matière et le même niveau que le corrigé.");
+
+            var other = await _context.Epreuves
+                .Where(e => e.SujetId == sujetId && e.Id != corrigeId)
+                .Select(e => e.Title)
+                .FirstOrDefaultAsync();
+            if (other != null)
+                return Conflict($"Ce sujet a déjà un corrigé : « {other} ».");
+
+            return null;
+        }
 
         private static bool IsPdf(IFormFile file)
         {

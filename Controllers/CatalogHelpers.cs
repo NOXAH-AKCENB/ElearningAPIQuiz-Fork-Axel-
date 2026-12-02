@@ -14,9 +14,14 @@ namespace ElearningAPI.Controllers
         public Guid LevelId { get; set; }
         public string LevelName { get; set; } = default!;
 
-        // Lien direct vers le PDF : épreuves non corrigées (et toutes pour un admin).
-        // Les corrigés s'ouvrent via POST /api/Epreuve/{id}/open (quota invité).
+        // PHASE 2 : les PDF s'ouvrent uniquement via POST /api/Epreuve/{id}/open
+        // (contrôle des quotas, lien signé temporaire). Toujours null dans le catalogue.
         public string? PdfUrl { get; set; }
+
+        // PHASE 2 : lien sujet <-> corrigé
+        public Guid? CorrigeId { get; set; }
+        public Guid? SujetId { get; set; }
+        public string? SujetTitle { get; set; }
     }
 
     public class QuizCatalogItem

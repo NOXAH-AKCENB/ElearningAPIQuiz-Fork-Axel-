@@ -48,6 +48,242 @@ namespace ElearningAPI.Migrations
                     b.ToTable("Admins");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.Billing.Payment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Amount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("BasePrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Discount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FinancialTransId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LevelId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Medium")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlanName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TransId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LevelId");
+
+                    b.HasIndex("PlanId");
+
+                    b.HasIndex("TransId");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("Payments");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Billing.ReferralReward", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("FilleulId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ReferrerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FilleulId", "Type")
+                        .IsUnique();
+
+                    b.ToTable("ReferralRewards");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Billing.ResourceAccess", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ItemType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ItemType", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("ResourceAccesses");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Billing.Subscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EndsAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LevelId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("PaymentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartsAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LevelId");
+
+                    b.HasIndex("UserId", "LevelId", "EndsAt");
+
+                    b.ToTable("Subscriptions");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Billing.SubscriptionPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Price")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SubscriptionPlans");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("8f1c2a10-0000-4000-8000-000000000001"),
+                            Description = "30 jours d'accès illimité à ta filière",
+                            DurationDays = 30,
+                            IsActive = true,
+                            Name = "Pass Mensuel",
+                            Order = 1,
+                            Price = 1000
+                        },
+                        new
+                        {
+                            Id = new Guid("8f1c2a10-0000-4000-8000-000000000002"),
+                            Description = "90 jours d'accès illimité à ta filière",
+                            DurationDays = 90,
+                            IsActive = true,
+                            Name = "Pass Trimestriel",
+                            Order = 2,
+                            Price = 2500
+                        },
+                        new
+                        {
+                            Id = new Guid("8f1c2a10-0000-4000-8000-000000000003"),
+                            Description = "365 jours pour préparer ton examen sereinement",
+                            DurationDays = 365,
+                            IsActive = true,
+                            Name = "Pass Annuel / Examen",
+                            Order = 3,
+                            Price = 7500
+                        });
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.Epreuve.Epreuve", b =>
                 {
                     b.Property<Guid>("Id")
@@ -66,6 +302,9 @@ namespace ElearningAPI.Migrations
                     b.Property<Guid>("SubjectId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SujetId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -78,6 +317,10 @@ namespace ElearningAPI.Migrations
                     b.HasIndex("LevelId");
 
                     b.HasIndex("SubjectId");
+
+                    b.HasIndex("SujetId")
+                        .IsUnique()
+                        .HasFilter("[SujetId] IS NOT NULL");
 
                     b.ToTable("Epreuves");
                 });
@@ -415,6 +658,12 @@ namespace ElearningAPI.Migrations
                     b.Property<int?>("BirthYear")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("BonusCorrections")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("BonusQuizzes")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("City")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -454,6 +703,9 @@ namespace ElearningAPI.Migrations
                     b.Property<DateTime?>("LastConnectedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("LevelId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -463,6 +715,12 @@ namespace ElearningAPI.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Phone")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReferralCode")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ReferredById")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Region")
@@ -478,6 +736,10 @@ namespace ElearningAPI.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReferralCode")
+                        .IsUnique()
+                        .HasFilter("[ReferralCode] IS NOT NULL");
 
                     b.ToTable("Students");
                 });
@@ -533,6 +795,36 @@ namespace ElearningAPI.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.Billing.Payment", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.School.Level", "Level")
+                        .WithMany()
+                        .HasForeignKey("LevelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ElearningAPI.Models.Billing.SubscriptionPlan", "Plan")
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Level");
+
+                    b.Navigation("Plan");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Billing.Subscription", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.School.Level", "Level")
+                        .WithMany()
+                        .HasForeignKey("LevelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Level");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.Epreuve.Epreuve", b =>
                 {
                     b.HasOne("ElearningAPI.Models.School.Level", "Level")
@@ -547,9 +839,16 @@ namespace ElearningAPI.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ElearningAPI.Models.Epreuve.Epreuve", "Sujet")
+                        .WithMany()
+                        .HasForeignKey("SujetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Level");
 
                     b.Navigation("Subject");
+
+                    b.Navigation("Sujet");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.EpreuveView", b =>

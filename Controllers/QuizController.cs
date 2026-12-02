@@ -1,8 +1,10 @@
-﻿using ElearningAPI.Helpers;
+using ElearningAPI.Helpers;
 using ElearningAPI.DTOs.Quiz;
 using ElearningAPI.Models;
 using ElearningAPI.Models.Quiz;
 using ElearningAPI.Models.Score;
+using ElearningAPI.Models.Billing;
+using ElearningAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,11 +17,20 @@ namespace ElearningAPI.Controllers
     {
         private readonly AppDbContext _db;
         private readonly IConfiguration _config;
+        private readonly AccessService _access;
 
-        public QuizController(AppDbContext db, IConfiguration config)
+        public QuizController(AppDbContext db, IConfiguration config, AccessService access)
         {
             _db = db;
             _config = config;
+            _access = access;
+        }
+
+        /// <summary>PHASE 2 : règles d'accès aux quiz (invité : aucun ; gratuit : 3 ; abonné : illimité).</summary>
+        private async Task<AccessService.Decision> QuizAccessAsync(Guid quizId, Guid levelId, bool register)
+        {
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            return await _access.CheckAsync(viewer, ResourceAccess.TypeQuiz, quizId, levelId, register);
         }
 
         // -----------------------------
@@ -33,6 +44,9 @@ namespace ElearningAPI.Controllers
             [FromQuery] string? search)
         {
             var query = _db.Quizzes.Where(q => q.IsActive);
+
+            var visible = _access.VisibleLevels(await _access.GetViewerAsync(HttpContext));
+            if (visible != null) query = query.Where(q => visible.Contains(q.LevelId));
 
             if (levelId.HasValue) query = query.Where(q => q.LevelId == levelId.Value);
             if (subjectId.HasValue) query = query.Where(q => q.SubjectId == subjectId.Value);
@@ -59,32 +73,6 @@ namespace ElearningAPI.Controllers
                 .ToListAsync();
 
             return Ok(quizzes);
-        }
-
-        /// <summary>
-        /// Invité : un quiz déjà commencé reste accessible ; sinon il faut rester
-        /// sous le quota de quiz corrigés (GuestLimits:CorrectedQuizzes).
-        /// </summary>
-        private async Task<(bool allowed, int limit, int used)> GuestQuizAccessAsync(Guid quizId, bool register)
-        {
-            var ip = GuestAccess.ClientIp(HttpContext);
-            var limit = GuestAccess.CorrectedQuizzesLimit(_config);
-
-            var started = await _db.GuestQuizAttempts
-                .Where(a => a.IpAddress == ip)
-                .Select(a => a.QuizId)
-                .Distinct()
-                .ToListAsync();
-
-            if (started.Contains(quizId))
-                return (true, limit, started.Count);
-
-            if (!register || started.Count >= limit)
-                return (false, limit, started.Count);
-
-            _db.GuestQuizAttempts.Add(new GuestQuizAttempt { IpAddress = ip, QuizId = quizId, TakenAt = DateTime.UtcNow });
-            await _db.SaveChangesAsync();
-            return (true, limit, started.Count + 1);
         }
 
         // -----------------------------
@@ -155,15 +143,9 @@ namespace ElearningAPI.Controllers
             if (quiz == null)
                 return NotFound("Quiz not found");
 
-            var isAuthenticated = User.Identity?.IsAuthenticated ?? false;
-
-            if (!isAuthenticated)
-            {
-                var (allowed, limit, _) = await GuestQuizAccessAsync(quizId, register: true);
-                if (!allowed)
-                    return StatusCode(StatusCodes.Status403Forbidden, GuestAccess.LimitReached(
-                        "Créez un compte gratuit pour faire plus de quiz corrigés.", limit));
-            }
+            var decision = await QuizAccessAsync(quiz.Id, quiz.LevelId, register: true);
+            if (!decision.Allowed)
+                return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
             return Ok(new QuizStartDto
             {
@@ -190,13 +172,10 @@ namespace ElearningAPI.Controllers
             if (question == null)
                 return NotFound("Question not found");
 
-            if (!(User.Identity?.IsAuthenticated ?? false))
-            {
-                var (allowed, limit, _) = await GuestQuizAccessAsync(question.QuizId, register: false);
-                if (!allowed)
-                    return StatusCode(StatusCodes.Status403Forbidden, GuestAccess.LimitReached(
-                        "Créez un compte gratuit pour faire plus de quiz corrigés.", limit));
-            }
+            var levelId = await _db.Quizzes.Where(q => q.Id == question.QuizId).Select(q => q.LevelId).FirstAsync();
+            var decision = await QuizAccessAsync(question.QuizId, levelId, register: false);
+            if (!decision.Allowed)
+                return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
             bool correct = question.CorrectAnswer.Trim().ToLower() ==
                            dto.Answer.Trim().ToLower();
@@ -230,13 +209,10 @@ namespace ElearningAPI.Controllers
                 if (userId == null)
                     return Unauthorized("Invalid token");
             }
-            else
-            {
-                var (allowed, limit, _) = await GuestQuizAccessAsync(quiz.Id, register: false);
-                if (!allowed)
-                    return StatusCode(StatusCodes.Status403Forbidden, GuestAccess.LimitReached(
-                        "Créez un compte gratuit pour obtenir la correction.", limit));
-            }
+
+            var decision = await QuizAccessAsync(quiz.Id, quiz.LevelId, register: false);
+            if (!decision.Allowed)
+                return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
             var corrections = BuildCorrections(quiz.Questions, dto.Answers);
             int correct = corrections.Count(c => c.IsCorrect);

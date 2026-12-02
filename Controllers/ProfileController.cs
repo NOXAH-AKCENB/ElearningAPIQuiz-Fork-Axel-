@@ -1,4 +1,4 @@
-﻿using ElearningAPI.DTOs;
+using ElearningAPI.DTOs;
 using ElearningAPI.DTOs.Profile;
 using ElearningAPI.Helpers;
 using Microsoft.AspNetCore.Authorization;
@@ -74,7 +74,12 @@ namespace ElearningAPI.Controllers
                     birthYear = student.BirthYear,
                     favoriteSubject = student.FavoriteSubject,
 
-                    avatar = student.AvatarUrl
+                    avatar = student.AvatarUrl,
+
+                    // PHASE 2
+                    levelId = student.LevelId,
+                    filiereName = student.LevelId == null ? null
+                        : await _db.Levels.Where(l => l.Id == student.LevelId).Select(l => l.Name).FirstOrDefaultAsync()
                 });
             }
 
@@ -93,6 +98,36 @@ namespace ElearningAPI.Controllers
                 phone = user.Phone,
                 avatar = user.AvatarUrl
             });
+        }
+
+        // ---------------------------------------------------------
+        //  PHASE 2 : CHOISIR SA FILIÈRE /api/Profile/filiere  { levelId }
+        //  Les quotas du pack découverte sont globaux : changer de filière
+        //  ne les remet pas à zéro.
+        // ---------------------------------------------------------
+        public class FiliereDto
+        {
+            public Guid LevelId { get; set; }
+        }
+
+        [Authorize(Roles = "Student")]
+        [HttpPut("filiere")]
+        public async Task<IActionResult> SetFiliere([FromBody] FiliereDto dto)
+        {
+            var userId = User.GetUserId();
+            var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == userId);
+            if (student == null)
+                return NotFound("Student profile not found");
+
+            var level = await _db.Levels.FindAsync(dto.LevelId);
+            if (level == null)
+                return BadRequest("Filière inconnue.");
+
+            student.LevelId = level.Id;
+            student.ClassName = level.Name;
+            await _db.SaveChangesAsync();
+
+            return Ok(new { levelId = level.Id, filiereName = level.Name });
         }
 
         // ---------------------------------------------------------
@@ -171,7 +206,12 @@ namespace ElearningAPI.Controllers
                     birthYear = student.BirthYear,
                     favoriteSubject = student.FavoriteSubject,
 
-                    avatar = student.AvatarUrl
+                    avatar = student.AvatarUrl,
+
+                    // PHASE 2
+                    levelId = student.LevelId,
+                    filiereName = student.LevelId == null ? null
+                        : await _db.Levels.Where(l => l.Id == student.LevelId).Select(l => l.Name).FirstOrDefaultAsync()
                 });
             }
 

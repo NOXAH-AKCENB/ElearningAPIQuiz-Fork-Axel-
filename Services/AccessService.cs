@@ -1,0 +1,297 @@
+using ElearningAPI.Helpers;
+using ElearningAPI.Models.Billing;
+using Microsoft.EntityFrameworkCore;
+
+namespace ElearningAPI.Services
+{
+    /// <summary>
+    /// Règles d'accès de la phase 2 (modèle freemium par filière) :
+    /// - Invité : 3 épreuves non corrigées, aucun corrigé, aucun quiz.
+    /// - Compte gratuit : uniquement sa filière ; pack découverte de 10 épreuves,
+    ///   3 corrigés et 3 quiz (+ crédits offerts par le parrainage).
+    /// - Abonné : illimité sur la (les) filière(s) souscrite(s).
+    /// Une ressource déjà débloquée reste accessible.
+    /// </summary>
+    public class AccessService
+    {
+        public const string CodeSignupRequired = "SIGNUP_REQUIRED";
+        public const string CodeGuestLimit = GuestAccess.LimitErrorCode;
+        public const string CodeQuotaReached = "QUOTA_REACHED";
+        public const string CodeFiliereRequired = "FILIERE_REQUIRED";
+        public const string CodeFiliereLocked = "FILIERE_LOCKED";
+
+        private readonly AppDbContext _db;
+        private readonly IConfiguration _config;
+
+        public AccessService(AppDbContext db, IConfiguration config)
+        {
+            _db = db;
+            _config = config;
+        }
+
+        public int GuestEpreuvesLimit => _config.GetValue("Freemium:GuestEpreuves", 3);
+        public int FreeEpreuvesLimit => _config.GetValue("Freemium:FreeEpreuves", 10);
+        public int FreeCorrigesLimit => _config.GetValue("Freemium:FreeCorriges", 3);
+        public int FreeQuizzesLimit => _config.GetValue("Freemium:FreeQuizzes", 3);
+
+        public class Viewer
+        {
+            public Guid? UserId { get; init; }
+            public bool IsAdmin { get; init; }
+            public Student? Student { get; init; }
+            public Guid? FiliereId => Student?.LevelId;
+            public HashSet<Guid> SubscribedLevels { get; init; } = new();
+            public bool IsGuest => UserId == null;
+            public string Ip { get; init; } = "unknown";
+        }
+
+        public class Decision
+        {
+            public bool Allowed { get; init; }
+            public string? Code { get; init; }
+            public string? Message { get; init; }
+            public int? Limit { get; init; }
+            public int? Remaining { get; init; }
+            public Guid? LevelId { get; init; }
+            public bool Unlimited { get; init; }
+
+            public object ToError() => new { code = Code, message = Message, limit = Limit, levelId = LevelId };
+        }
+
+        public async Task<Viewer> GetViewerAsync(HttpContext http)
+        {
+            var principal = http.User;
+            var userId = principal.GetUserId();
+            if (userId == null || !(principal.Identity?.IsAuthenticated ?? false))
+                return new Viewer { Ip = GuestAccess.ClientIp(http) };
+
+            if (principal.IsInRole("Admin"))
+                return new Viewer { UserId = userId, IsAdmin = true };
+
+            var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == userId.Value);
+            return new Viewer
+            {
+                UserId = userId,
+                Student = student,
+                SubscribedLevels = await ActiveSubscriptionLevelsAsync(userId.Value)
+            };
+        }
+
+        public async Task<HashSet<Guid>> ActiveSubscriptionLevelsAsync(Guid userId)
+        {
+            var now = DateTime.UtcNow;
+            var levels = await _db.Subscriptions
+                .Where(s => s.UserId == userId && s.StartsAt <= now && s.EndsAt > now)
+                .Select(s => s.LevelId)
+                .Distinct()
+                .ToListAsync();
+            return levels.ToHashSet();
+        }
+
+        /// <summary>Niveaux visibles dans le catalogue (null = tous).</summary>
+        public HashSet<Guid>? VisibleLevels(Viewer viewer)
+        {
+            if (viewer.IsGuest || viewer.IsAdmin || viewer.Student == null) return null;
+            var set = new HashSet<Guid>(viewer.SubscribedLevels);
+            if (viewer.FiliereId.HasValue) set.Add(viewer.FiliereId.Value);
+            return set.Count == 0 ? null : set;
+        }
+
+        /// <summary>
+        /// Vérifie (et enregistre si <paramref name="register"/>) l'ouverture d'une ressource.
+        /// itemType : ResourceAccess.TypeEpreuve / TypeCorrige / TypeQuiz.
+        /// </summary>
+        public async Task<Decision> CheckAsync(Viewer viewer, string itemType, Guid itemId, Guid levelId, bool register)
+        {
+            if (viewer.IsAdmin)
+                return new Decision { Allowed = true, Unlimited = true };
+
+            if (viewer.IsGuest)
+                return await CheckGuestAsync(viewer.Ip, itemType, itemId, register);
+
+            if (viewer.Student == null)
+                return new Decision { Allowed = true, Unlimited = true };
+
+            if (viewer.SubscribedLevels.Contains(levelId))
+                return new Decision { Allowed = true, Unlimited = true };
+
+            if (viewer.FiliereId == null)
+                return new Decision
+                {
+                    Code = CodeFiliereRequired,
+                    Message = "Choisis d'abord ta classe et ta série dans ton profil."
+                };
+
+            if (viewer.FiliereId != levelId)
+                return new Decision
+                {
+                    Code = CodeFiliereLocked,
+                    LevelId = levelId,
+                    Message = "Cette ressource appartient à une autre filière : abonne-toi à cette filière pour y accéder."
+                };
+
+            var userId = viewer.UserId!.Value;
+            var limit = FreeLimit(viewer.Student, itemType);
+
+            var used = await _db.ResourceAccesses
+                .Where(a => a.UserId == userId && a.ItemType == itemType)
+                .Select(a => a.ItemId)
+                .ToListAsync();
+
+            if (used.Contains(itemId))
+                return new Decision { Allowed = true, Limit = limit, Remaining = Math.Max(0, limit - used.Count) };
+
+            if (used.Count >= limit)
+                return new Decision
+                {
+                    Code = CodeQuotaReached,
+                    Limit = limit,
+                    Remaining = 0,
+                    LevelId = levelId,
+                    Message = QuotaMessage(itemType)
+                };
+
+            if (register)
+            {
+                _db.ResourceAccesses.Add(new ResourceAccess { UserId = userId, ItemType = itemType, ItemId = itemId });
+                try
+                {
+                    await _db.SaveChangesAsync();
+                }
+                catch (DbUpdateException)
+                {
+                    // Double clic : la ressource vient d'être enregistrée par une autre requête.
+                    _db.ChangeTracker.Clear();
+                }
+                used.Add(itemId);
+            }
+
+            return new Decision { Allowed = true, Limit = limit, Remaining = Math.Max(0, limit - used.Count) };
+        }
+
+        private async Task<Decision> CheckGuestAsync(string ip, string itemType, Guid itemId, bool register)
+        {
+            if (itemType != ResourceAccess.TypeEpreuve)
+                return new Decision
+                {
+                    Code = CodeSignupRequired,
+                    Limit = 0,
+                    Remaining = 0,
+                    Message = itemType == ResourceAccess.TypeQuiz
+                        ? "Crée ton compte gratuit pour faire des quiz."
+                        : "Crée ton compte gratuit pour consulter les corrigés."
+                };
+
+            var limit = GuestEpreuvesLimit;
+
+            // Seules les épreuves non corrigées comptent (les anciennes lignes de la phase 1
+            // concernaient des corrigés).
+            var viewed = await _db.GuestEpreuveAttempts
+                .Where(a => a.IpAddress == ip)
+                .Join(_db.Epreuves.Where(e => !e.IsCorrected), a => a.EpreuveId, e => e.Id, (a, e) => a.EpreuveId)
+                .Distinct()
+                .ToListAsync();
+
+            if (!viewed.Contains(itemId))
+            {
+                if (viewed.Count >= limit)
+                    return new Decision
+                    {
+                        Code = CodeGuestLimit,
+                        Limit = limit,
+                        Remaining = 0,
+                        Message = "Crée ton compte gratuit pour débloquer davantage d'épreuves."
+                    };
+
+                if (register)
+                {
+                    _db.GuestEpreuveAttempts.Add(new GuestEpreuveAttempt { IpAddress = ip, EpreuveId = itemId });
+                    await _db.SaveChangesAsync();
+                }
+                viewed.Add(itemId);
+            }
+
+            return new Decision { Allowed = true, Limit = limit, Remaining = Math.Max(0, limit - viewed.Count) };
+        }
+
+        public int FreeLimit(Student student, string itemType) => itemType switch
+        {
+            ResourceAccess.TypeCorrige => FreeCorrigesLimit + student.BonusCorrections,
+            ResourceAccess.TypeQuiz => FreeQuizzesLimit + student.BonusQuizzes,
+            _ => FreeEpreuvesLimit
+        };
+
+        private static string QuotaMessage(string itemType) => itemType switch
+        {
+            ResourceAccess.TypeCorrige => "Tu as utilisé tous tes corrigés gratuits. Abonne-toi pour continuer à réviser sans limite.",
+            ResourceAccess.TypeQuiz => "Tu as utilisé tous tes quiz gratuits. Abonne-toi pour continuer à réviser sans limite.",
+            _ => "Tu as utilisé toutes tes épreuves gratuites. Abonne-toi pour continuer à réviser sans limite."
+        };
+
+        /// <summary>Résumé pour l'interface (compteurs du pack découverte).</summary>
+        public async Task<object> SummaryAsync(Viewer viewer)
+        {
+            if (viewer.IsGuest)
+            {
+                var ip = viewer.Ip;
+                var used = await _db.GuestEpreuveAttempts
+                    .Where(a => a.IpAddress == ip)
+                    .Join(_db.Epreuves.Where(e => !e.IsCorrected), a => a.EpreuveId, e => e.Id, (a, e) => a.EpreuveId)
+                    .Distinct()
+                    .CountAsync();
+                return new
+                {
+                    mode = "guest",
+                    quotas = new
+                    {
+                        epreuves = new { used, limit = GuestEpreuvesLimit },
+                        corriges = new { used = 0, limit = 0 },
+                        quizzes = new { used = 0, limit = 0 }
+                    }
+                };
+            }
+
+            if (viewer.IsAdmin || viewer.Student == null)
+                return new { mode = "admin" };
+
+            var student = viewer.Student;
+            var counts = await _db.ResourceAccesses
+                .Where(a => a.UserId == student.Id)
+                .GroupBy(a => a.ItemType)
+                .Select(g => new { g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.Key, g => g.Count);
+
+            int Used(string t) => counts.TryGetValue(t, out var c) ? c : 0;
+
+            var now = DateTime.UtcNow;
+            var subscriptions = await _db.Subscriptions
+                .Where(s => s.UserId == student.Id && s.EndsAt > now)
+                .GroupBy(s => new { s.LevelId, s.Level.Name })
+                .Select(g => new { levelId = g.Key.LevelId, levelName = g.Key.Name, endsAt = g.Max(s => s.EndsAt) })
+                .ToListAsync();
+
+            string? filiereName = null;
+            if (student.LevelId.HasValue)
+                filiereName = await _db.Levels.Where(l => l.Id == student.LevelId).Select(l => l.Name).FirstOrDefaultAsync();
+
+            return new
+            {
+                mode = viewer.FiliereId.HasValue && viewer.SubscribedLevels.Contains(viewer.FiliereId.Value) ? "subscriber" : "free",
+                filiereId = student.LevelId,
+                filiereName,
+                subscribedLevelIds = viewer.SubscribedLevels,
+                subscriptions,
+                quotas = new
+                {
+                    epreuves = new { used = Used(ResourceAccess.TypeEpreuve), limit = FreeLimit(student, ResourceAccess.TypeEpreuve) },
+                    corriges = new { used = Used(ResourceAccess.TypeCorrige), limit = FreeLimit(student, ResourceAccess.TypeCorrige) },
+                    quizzes = new { used = Used(ResourceAccess.TypeQuiz), limit = FreeLimit(student, ResourceAccess.TypeQuiz) }
+                },
+                unlocked = await _db.ResourceAccesses
+                    .Where(a => a.UserId == student.Id)
+                    .Select(a => a.ItemId)
+                    .ToListAsync()
+            };
+        }
+    }
+}

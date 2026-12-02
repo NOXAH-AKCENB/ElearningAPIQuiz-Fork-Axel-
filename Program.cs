@@ -148,6 +148,11 @@ builder.Services.Configure<EmailSettings>(
 
 builder.Services.AddScoped<IEmailService, EmailService>();
 
+// PHASE 2 : règles d'accès (freemium par filière), abonnements, paiements Fapshi, parrainage
+builder.Services.AddScoped<AccessService>();
+builder.Services.AddScoped<SubscriptionService>();
+builder.Services.AddHttpClient<FapshiClient>();
+
 var app = builder.Build();
 
 // Appliquer les migrations au démarrage si demandé (Database__MigrateOnStartup=true)
@@ -180,12 +185,14 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Fichiers statiques (PDF)
+// Fichiers statiques : uniquement les avatars. PHASE 2 : les PDF d'épreuves ne sont plus
+// servis en accès direct (quotas) ; ils passent par /api/Epreuve/{id}/file (lien signé).
+var avatarsPath = Path.Combine(Directory.GetCurrentDirectory(), "Uploads", "Avatars");
+Directory.CreateDirectory(avatarsPath);
 app.UseStaticFiles(new StaticFileOptions
 {
-    FileProvider = new PhysicalFileProvider(
-        Path.Combine(Directory.GetCurrentDirectory(), "Uploads")),
-    RequestPath = "/Uploads"
+    FileProvider = new PhysicalFileProvider(avatarsPath),
+    RequestPath = "/Uploads/Avatars"
 });
 
 // API

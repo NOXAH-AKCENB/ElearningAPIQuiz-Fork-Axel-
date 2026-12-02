@@ -1,4 +1,5 @@
 using ElearningAPI.Models;
+using ElearningAPI.Models.Billing;
 using ElearningAPI.Models.Epreuve;
 using ElearningAPI.Models.Quiz;
 using ElearningAPI.Models.School;
@@ -46,6 +47,13 @@ public class AppDbContext : DbContext
     public DbSet<EpreuveView> EpreuveViews { get; set; }
     public DbSet<Favorite> Favorites { get; set; }
 
+    // PHASE 2 : freemium par filière, abonnements, paiements, parrainage
+    public DbSet<ResourceAccess> ResourceAccesses { get; set; }
+    public DbSet<SubscriptionPlan> SubscriptionPlans { get; set; }
+    public DbSet<Subscription> Subscriptions { get; set; }
+    public DbSet<Payment> Payments { get; set; }
+    public DbSet<ReferralReward> ReferralRewards { get; set; }
+
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -64,6 +72,44 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Favorite>()
             .HasIndex(f => new { f.UserId, f.ItemType, f.ItemId })
             .IsUnique();
+
+        // PHASE 2 : lien corrigé -> sujet (un seul corrigé par sujet)
+        modelBuilder.Entity<Epreuve>()
+            .HasOne(e => e.Sujet)
+            .WithMany()
+            .HasForeignKey(e => e.SujetId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Epreuve>()
+            .HasIndex(e => e.SujetId)
+            .IsUnique()
+            .HasFilter("[SujetId] IS NOT NULL");
+
+        modelBuilder.Entity<Student>()
+            .HasIndex(s => s.ReferralCode)
+            .IsUnique()
+            .HasFilter("[ReferralCode] IS NOT NULL");
+
+        modelBuilder.Entity<ResourceAccess>()
+            .HasIndex(a => new { a.UserId, a.ItemType, a.ItemId })
+            .IsUnique();
+
+        modelBuilder.Entity<Subscription>()
+            .HasIndex(s => new { s.UserId, s.LevelId, s.EndsAt });
+
+        modelBuilder.Entity<Payment>()
+            .HasIndex(p => p.TransId);
+        modelBuilder.Entity<Payment>()
+            .HasIndex(p => new { p.UserId, p.CreatedAt });
+
+        modelBuilder.Entity<ReferralReward>()
+            .HasIndex(r => new { r.FilleulId, r.Type })
+            .IsUnique();
+
+        modelBuilder.Entity<SubscriptionPlan>().HasData(
+            new SubscriptionPlan { Id = Guid.Parse("8f1c2a10-0000-4000-8000-000000000001"), Name = "Pass Mensuel", Description = "30 jours d'accès illimité à ta filière", DurationDays = 30, Price = 1000, Order = 1 },
+            new SubscriptionPlan { Id = Guid.Parse("8f1c2a10-0000-4000-8000-000000000002"), Name = "Pass Trimestriel", Description = "90 jours d'accès illimité à ta filière", DurationDays = 90, Price = 2500, Order = 2 },
+            new SubscriptionPlan { Id = Guid.Parse("8f1c2a10-0000-4000-8000-000000000003"), Name = "Pass Annuel / Examen", Description = "365 jours pour préparer ton examen sereinement", DurationDays = 365, Price = 7500, Order = 3 });
 
         base.OnModelCreating(modelBuilder);
     }
