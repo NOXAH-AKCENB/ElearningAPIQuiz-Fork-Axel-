@@ -236,8 +236,17 @@ namespace ElearningAPI.Migrations
                 onDelete: ReferentialAction.SetNull);
 
             // Élèves de la phase 1 : retrouver la filière à partir de la classe saisie.
-            migrationBuilder.Sql(@"UPDATE Students SET LevelId = (SELECT l.Id FROM Levels l WHERE LOWER(l.Name) = LOWER(TRIM(Students.ClassName)))
-WHERE LevelId IS NULL AND ClassName IS NOT NULL AND TRIM(ClassName) <> ''");
+            // « Terminale D » → filière « Terminale » : la classe commence par le nom de la filière (le plus long l'emporte).
+            var sqlite = migrationBuilder.ActiveProvider?.Contains("Sqlite") == true;
+            migrationBuilder.Sql(sqlite
+                ? @"UPDATE Students SET LevelId = (SELECT l.Id FROM Levels l
+  WHERE LOWER(TRIM(Students.ClassName)) = LOWER(l.Name) OR LOWER(TRIM(Students.ClassName)) LIKE LOWER(l.Name) || ' %'
+  ORDER BY LENGTH(l.Name) DESC LIMIT 1)
+WHERE LevelId IS NULL AND ClassName IS NOT NULL AND TRIM(ClassName) <> ''"
+                : @"UPDATE Students SET LevelId = (SELECT TOP 1 l.Id FROM Levels l
+  WHERE LOWER(LTRIM(RTRIM(Students.ClassName))) = LOWER(l.Name) OR LOWER(LTRIM(RTRIM(Students.ClassName))) LIKE LOWER(l.Name) + ' %'
+  ORDER BY LEN(l.Name) DESC)
+WHERE LevelId IS NULL AND ClassName IS NOT NULL AND LTRIM(RTRIM(ClassName)) <> ''");
         }
 
         /// <inheritdoc />
