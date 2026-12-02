@@ -14,10 +14,77 @@ namespace ElearningAPI.Controllers
     public class QuizController : ControllerBase
     {
         private readonly AppDbContext _db;
+        private readonly IConfiguration _config;
 
-        public QuizController(AppDbContext db)
+        public QuizController(AppDbContext db, IConfiguration config)
         {
             _db = db;
+            _config = config;
+        }
+
+        // -----------------------------
+        // CATALOGUE (public) : quiz actifs, filtres optionnels
+        // GET /api/Quiz/catalog?levelId=&subjectId=&search=
+        // -----------------------------
+        [HttpGet("catalog")]
+        public async Task<IActionResult> GetCatalog(
+            [FromQuery] Guid? levelId,
+            [FromQuery] Guid? subjectId,
+            [FromQuery] string? search)
+        {
+            var query = _db.Quizzes.Where(q => q.IsActive);
+
+            if (levelId.HasValue) query = query.Where(q => q.LevelId == levelId.Value);
+            if (subjectId.HasValue) query = query.Where(q => q.SubjectId == subjectId.Value);
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToLower();
+                query = query.Where(q => q.Title.ToLower().Contains(term) || q.Subject.Name.ToLower().Contains(term));
+            }
+
+            var quizzes = await query
+                .OrderByDescending(q => q.CreatedAt)
+                .Select(q => new QuizCatalogItem
+                {
+                    Id = q.Id,
+                    Title = q.Title,
+                    DurationMinutes = q.DurationMinutes,
+                    QuestionsCount = q.Questions.Count,
+                    SubjectId = q.SubjectId,
+                    SubjectName = q.Subject.Name,
+                    LevelId = q.LevelId,
+                    LevelName = q.Level.Name,
+                    CreatedAt = q.CreatedAt
+                })
+                .ToListAsync();
+
+            return Ok(quizzes);
+        }
+
+        /// <summary>
+        /// Invité : un quiz déjà commencé reste accessible ; sinon il faut rester
+        /// sous le quota de quiz corrigés (GuestLimits:CorrectedQuizzes).
+        /// </summary>
+        private async Task<(bool allowed, int limit, int used)> GuestQuizAccessAsync(Guid quizId, bool register)
+        {
+            var ip = GuestAccess.ClientIp(HttpContext);
+            var limit = GuestAccess.CorrectedQuizzesLimit(_config);
+
+            var started = await _db.GuestQuizAttempts
+                .Where(a => a.IpAddress == ip)
+                .Select(a => a.QuizId)
+                .Distinct()
+                .ToListAsync();
+
+            if (started.Contains(quizId))
+                return (true, limit, started.Count);
+
+            if (!register || started.Count >= limit)
+                return (false, limit, started.Count);
+
+            _db.GuestQuizAttempts.Add(new GuestQuizAttempt { IpAddress = ip, QuizId = quizId, TakenAt = DateTime.UtcNow });
+            await _db.SaveChangesAsync();
+            return (true, limit, started.Count + 1);
         }
 
         // -----------------------------
@@ -92,22 +159,10 @@ namespace ElearningAPI.Controllers
 
             if (!isAuthenticated)
             {
-                var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-
-                int count = await _db.GuestQuizAttempts
-                    .CountAsync(a => a.IpAddress == ip);
-
-                if (count >= 3)
-                    return Unauthorized("Veuillez vous connecter pour continuer.");
-
-                _db.GuestQuizAttempts.Add(new GuestQuizAttempt
-                {
-                    IpAddress = ip,
-                    QuizId = quizId,
-                    TakenAt = DateTime.UtcNow
-                });
-
-                await _db.SaveChangesAsync();
+                var (allowed, limit, _) = await GuestQuizAccessAsync(quizId, register: true);
+                if (!allowed)
+                    return StatusCode(StatusCodes.Status403Forbidden, GuestAccess.LimitReached(
+                        "Créez un compte gratuit pour faire plus de quiz corrigés.", limit));
             }
 
             return Ok(new QuizStartDto
@@ -134,6 +189,14 @@ namespace ElearningAPI.Controllers
 
             if (question == null)
                 return NotFound("Question not found");
+
+            if (!(User.Identity?.IsAuthenticated ?? false))
+            {
+                var (allowed, limit, _) = await GuestQuizAccessAsync(question.QuizId, register: false);
+                if (!allowed)
+                    return StatusCode(StatusCodes.Status403Forbidden, GuestAccess.LimitReached(
+                        "Créez un compte gratuit pour faire plus de quiz corrigés.", limit));
+            }
 
             bool correct = question.CorrectAnswer.Trim().ToLower() ==
                            dto.Answer.Trim().ToLower();
@@ -169,36 +232,23 @@ namespace ElearningAPI.Controllers
             }
             else
             {
-                var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-
-                int count = await _db.GuestQuizAttempts
-                    .CountAsync(a => a.IpAddress == ip);
-
-                if (count > 3)
-                    return Unauthorized("Veuillez vous connecter pour obtenir la correction.");
+                var (allowed, limit, _) = await GuestQuizAccessAsync(quiz.Id, register: false);
+                if (!allowed)
+                    return StatusCode(StatusCodes.Status403Forbidden, GuestAccess.LimitReached(
+                        "Créez un compte gratuit pour obtenir la correction.", limit));
             }
 
-            int correct = 0;
-            int wrong = 0;
-
-            foreach (var answer in dto.Answers)
-            {
-                var q = quiz.Questions.FirstOrDefault(x => x.Id == answer.QuestionId);
-                if (q == null) continue;
-
-                if (!string.IsNullOrWhiteSpace(q.CorrectAnswer) &&
-                    !string.IsNullOrWhiteSpace(answer.Answer) &&
-                    q.CorrectAnswer.Trim().ToLower() == answer.Answer.Trim().ToLower())
-                    correct++;
-                else
-                    wrong++;
-            }
+            var corrections = BuildCorrections(quiz.Questions, dto.Answers);
+            int correct = corrections.Count(c => c.IsCorrect);
+            int wrong = corrections.Count - correct;
 
             float scoreValue = quiz.Questions.Count == 0
                 ? 0
-                : (float)correct / quiz.Questions.Count * 100;
+                : (float)Math.Round(correct * 100.0 / quiz.Questions.Count, 1);
 
             var isStudent = isAuthenticated && User.IsInRole("Student");
+
+            Guid? scoreId = null;
 
             if (isStudent)
             {
@@ -213,14 +263,49 @@ namespace ElearningAPI.Controllers
 
                 _db.Scores.Add(score);
                 await _db.SaveChangesAsync();
+                scoreId = score.Id;
             }
 
             return Ok(new
             {
                 correctAnswers = correct,
                 wrongAnswers = wrong,
-                score = scoreValue
+                score = scoreValue,
+                scoreId,
+                questionsCount = quiz.Questions.Count,
+                corrections
             });
+        }
+
+        /// <summary>
+        /// Corrigé détaillé : une entrée par question du quiz, dans l'ordre du quiz.
+        /// </summary>
+        internal static List<QuestionCorrectionDto> BuildCorrections(
+            IEnumerable<Question> questions,
+            IEnumerable<FinishQuizAnswerDto> answers)
+        {
+            var byQuestion = answers
+                .GroupBy(a => a.QuestionId)
+                .ToDictionary(g => g.Key, g => g.Last().Answer);
+
+            return questions.Select(q =>
+            {
+                byQuestion.TryGetValue(q.Id, out var userAnswer);
+                var isCorrect = !string.IsNullOrWhiteSpace(q.CorrectAnswer)
+                    && !string.IsNullOrWhiteSpace(userAnswer)
+                    && q.CorrectAnswer.Trim().ToLower() == userAnswer.Trim().ToLower();
+
+                return new QuestionCorrectionDto
+                {
+                    QuestionId = q.Id,
+                    Statement = q.Statement,
+                    Options = q.Options,
+                    CorrectAnswer = q.CorrectAnswer,
+                    UserAnswer = userAnswer,
+                    IsCorrect = isCorrect,
+                    Explanation = q.Explanation
+                };
+            }).ToList();
         }
 
         // -----------------------------

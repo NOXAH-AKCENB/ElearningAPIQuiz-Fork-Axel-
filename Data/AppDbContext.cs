@@ -42,6 +42,10 @@ public class AppDbContext : DbContext
     // NEW: Guest Epreuve Attempts
     public DbSet<GuestEpreuveAttempt> GuestEpreuveAttempts { get; set; }
 
+    // PHASE 1 PWA : historique des épreuves consultées et favoris
+    public DbSet<EpreuveView> EpreuveViews { get; set; }
+    public DbSet<Favorite> Favorites { get; set; }
+
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -53,6 +57,13 @@ public class AppDbContext : DbContext
                 v => JsonSerializer.Serialize(v, (JsonSerializerOptions)null),
                 v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions)null)
             );
+
+        modelBuilder.Entity<EpreuveView>()
+            .HasIndex(v => new { v.UserId, v.ViewedAt });
+
+        modelBuilder.Entity<Favorite>()
+            .HasIndex(f => new { f.UserId, f.ItemType, f.ItemId })
+            .IsUnique();
 
         base.OnModelCreating(modelBuilder);
     }

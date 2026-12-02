@@ -82,6 +82,58 @@ namespace ElearningAPI.Migrations
                     b.ToTable("Epreuves");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.EpreuveView", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EpreuveId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ViewedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EpreuveId");
+
+                    b.HasIndex("UserId", "ViewedAt");
+
+                    b.ToTable("EpreuveViews");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Favorite", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ItemType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ItemType", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("Favorites");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.PasswordResetOtp", b =>
                 {
                     b.Property<Guid>("Id")
@@ -498,6 +550,17 @@ namespace ElearningAPI.Migrations
                     b.Navigation("Level");
 
                     b.Navigation("Subject");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.EpreuveView", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.Epreuve.Epreuve", "Epreuve")
+                        .WithMany()
+                        .HasForeignKey("EpreuveId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Epreuve");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.Quiz.Answer", b =>

@@ -114,6 +114,10 @@ namespace ElearningAPI.Controllers
             if (user == null && student == null && admin == null)
                 return NotFound("User not found");
 
+            // Données personnelles liées au compte (phase 1 PWA)
+            _context.Favorites.RemoveRange(_context.Favorites.Where(f => f.UserId == id));
+            _context.EpreuveViews.RemoveRange(_context.EpreuveViews.Where(v => v.UserId == id));
+
             if (student != null) _context.Students.Remove(student);
             if (admin != null) _context.Admins.Remove(admin);
             if (user != null) _context.Users.Remove(user);

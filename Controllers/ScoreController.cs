@@ -42,6 +42,9 @@ namespace ElearningAPI.Controllers
                     ScoreId = s.Id,
                     QuizId = s.QuizId,
                     QuizTitle = s.Quiz.Title,
+                    SubjectName = s.Quiz.Subject.Name,
+                    LevelName = s.Quiz.Level.Name,
+                    QuestionsCount = s.Quiz.Questions.Count,
                     SubjectId = s.Quiz.SubjectId,
                     LevelId = s.Quiz.LevelId,
                     Value = s.Value,
@@ -51,6 +54,55 @@ namespace ElearningAPI.Controllers
                 .ToListAsync();
 
             return Ok(scores);
+        }
+
+        // ----------------------------------------------------
+        // 1b. DÉTAIL D'UN RÉSULTAT AVEC CORRIGÉ (élève propriétaire ou admin)
+        // ----------------------------------------------------
+        [Authorize]
+        [HttpGet("{scoreId:guid}")]
+        public async Task<IActionResult> GetScoreDetail(Guid scoreId)
+        {
+            var score = await _db.Scores
+                .Include(s => s.Quiz).ThenInclude(q => q.Questions)
+                .Include(s => s.Quiz).ThenInclude(q => q.Subject)
+                .Include(s => s.Quiz).ThenInclude(q => q.Level)
+                .FirstOrDefaultAsync(s => s.Id == scoreId);
+
+            if (score == null)
+                return NotFound("Score not found");
+
+            if (score.StudentId != User.GetUserId() && !User.IsInRole("Admin"))
+                return StatusCode(StatusCodes.Status403Forbidden, "Not your score");
+
+            List<ElearningAPI.DTOs.Quiz.FinishQuizAnswerDto> answers;
+            try
+            {
+                answers = System.Text.Json.JsonSerializer.Deserialize<List<ElearningAPI.DTOs.Quiz.FinishQuizAnswerDto>>(
+                    score.AnswersJson,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                answers = new();
+            }
+
+            var corrections = QuizController.BuildCorrections(score.Quiz.Questions, answers);
+
+            return Ok(new
+            {
+                scoreId = score.Id,
+                quizId = score.QuizId,
+                quizTitle = score.Quiz.Title,
+                subjectName = score.Quiz.Subject.Name,
+                levelName = score.Quiz.Level.Name,
+                score = score.Value,
+                timeUsedMinutes = score.TimeUsedMinutes,
+                takenAt = score.TakenAt,
+                correctAnswers = corrections.Count(c => c.IsCorrect),
+                questionsCount = corrections.Count,
+                corrections
+            });
         }
 
         // ----------------------------------------------------

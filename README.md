@@ -42,3 +42,23 @@ qu'aucun administrateur n'existe (création du premier compte). Ensuite, il faut
 `verify-otp` et `reset-password` acceptent un champ optionnel `email`. Il est
 recommandé que l'application mobile l'envoie : le code est alors vérifié pour ce
 compte uniquement.
+
+## Routes ajoutées pour la PWA (phase 1)
+
+| Route | Accès | Rôle |
+|---|---|---|
+| `GET /api/Epreuve` | public | Catalogue filtrable (`levelId`, `subjectId`, `corrected`, `year`, `search`). Le lien PDF des corrigés n'est pas exposé. |
+| `POST /api/Epreuve/{id}/open` | public | Ouvre une épreuve : quota invité sur les corrigés, historique pour les comptes connectés. |
+| `GET /api/Quiz/catalog` | public | Quiz actifs avec matière, niveau et nombre de questions. |
+| `POST /api/Quiz/finish` | public | Renvoie aussi `corrections` (corrigé détaillé) et `scoreId`. |
+| `GET /api/Score/{id}` | élève propriétaire / admin | Résultat avec corrigé détaillé. |
+| `GET/POST/DELETE /api/Favorites` | connecté | Favoris (épreuves et quiz). |
+| `GET /api/History` | connecté | Épreuves consultées et quiz passés. |
+| `GET /api/Stats/public`, `/me`, `/admin` | public / connecté / admin | Chiffres des tableaux de bord. |
+
+Quotas du mode invité (par adresse IP), réglables avec `GuestLimits__CorrectedEpreuves` et
+`GuestLimits__CorrectedQuizzes` (5 par défaut, conformément aux spécifications de la phase 1).
+Les épreuves non corrigées restent en accès libre. Au-delà du quota, l'API répond `403` avec
+`{ "code": "GUEST_LIMIT" }`.
+
+`Database__MigrateOnStartup=true` applique les migrations au démarrage (sinon `dotnet ef database update`).

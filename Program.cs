@@ -130,6 +130,13 @@ builder.Services.AddScoped<IEmailService, EmailService>();
 
 var app = builder.Build();
 
+// Appliquer les migrations au démarrage si demandé (Database__MigrateOnStartup=true)
+if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+}
+
 // Swagger
 app.UseSwagger();
 app.UseSwaggerUI(options =>

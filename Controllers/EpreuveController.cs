@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using ElearningAPI.DTOs.Epreuve;
 using ElearningAPI.Models.Epreuve;
 using ElearningAPI.Models.School;
+using ElearningAPI.Helpers;
+using ElearningAPI.Models;
 
 namespace ElearningAPI.Controllers
 {
@@ -13,11 +15,121 @@ namespace ElearningAPI.Controllers
     {
         private readonly AppDbContext _context;
         private readonly IWebHostEnvironment _env;
+        private readonly IConfiguration _config;
 
-        public EpreuveController(AppDbContext context, IWebHostEnvironment env)
+        public EpreuveController(AppDbContext context, IWebHostEnvironment env, IConfiguration config)
         {
             _context = context;
             _env = env;
+            _config = config;
+        }
+
+        // ----------------------------------------------------
+        // CATALOGUE (PUBLIC) : toutes les épreuves, filtrables
+        // GET /api/Epreuve?levelId=&subjectId=&corrected=&year=&search=
+        // ----------------------------------------------------
+        [HttpGet]
+        public async Task<IActionResult> GetCatalog(
+            [FromQuery] Guid? levelId,
+            [FromQuery] Guid? subjectId,
+            [FromQuery] bool? corrected,
+            [FromQuery] int? year,
+            [FromQuery] string? search)
+        {
+            var query = _context.Epreuves.AsQueryable();
+
+            if (levelId.HasValue) query = query.Where(e => e.LevelId == levelId.Value);
+            if (subjectId.HasValue) query = query.Where(e => e.SubjectId == subjectId.Value);
+            if (corrected.HasValue) query = query.Where(e => e.IsCorrected == corrected.Value);
+            if (year.HasValue) query = query.Where(e => e.Year == year.Value);
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToLower();
+                query = query.Where(e => e.Title.ToLower().Contains(term) || e.Subject.Name.ToLower().Contains(term));
+            }
+
+            var list = await query
+                .OrderByDescending(e => e.Year)
+                .ThenBy(e => e.Title)
+                .Select(e => new EpreuveCatalogItem
+                {
+                    Id = e.Id,
+                    Title = e.Title,
+                    Year = e.Year,
+                    IsCorrected = e.IsCorrected,
+                    SubjectId = e.SubjectId,
+                    SubjectName = e.Subject.Name,
+                    LevelId = e.LevelId,
+                    LevelName = e.Level.Name,
+                    PdfUrl = e.IsCorrected ? null : e.PdfFile
+                })
+                .ToListAsync();
+
+            return Ok(list);
+        }
+
+        // ----------------------------------------------------
+        // OUVRIR UNE ÉPREUVE (PUBLIC + ÉLÈVES)
+        // POST /api/Epreuve/{id}/open
+        // - Non corrigée : accès libre pour tous.
+        // - Corrigée : invité limité à GuestLimits:CorrectedEpreuves épreuves distinctes.
+        // - Utilisateur connecté : la consultation est ajoutée à son historique.
+        // ----------------------------------------------------
+        [HttpPost("{id}/open")]
+        public async Task<IActionResult> OpenEpreuve(Guid id)
+        {
+            var epreuve = await _context.Epreuves
+                .Include(e => e.Subject)
+                .Include(e => e.Level)
+                .FirstOrDefaultAsync(e => e.Id == id);
+
+            if (epreuve == null || string.IsNullOrWhiteSpace(epreuve.PdfFile))
+                return NotFound("Epreuve not found");
+
+            int? remaining = null;
+            var userId = User.GetUserId();
+
+            if (userId != null)
+            {
+                _context.EpreuveViews.Add(new EpreuveView { UserId = userId.Value, EpreuveId = id });
+                await _context.SaveChangesAsync();
+            }
+            else if (epreuve.IsCorrected)
+            {
+                var ip = GuestAccess.ClientIp(HttpContext);
+                var limit = GuestAccess.CorrectedEpreuvesLimit(_config);
+
+                var viewed = await _context.GuestEpreuveAttempts
+                    .Where(a => a.IpAddress == ip)
+                    .Select(a => a.EpreuveId)
+                    .Distinct()
+                    .ToListAsync();
+
+                if (!viewed.Contains(id))
+                {
+                    if (viewed.Count >= limit)
+                        return StatusCode(StatusCodes.Status403Forbidden, GuestAccess.LimitReached(
+                            "Créez un compte gratuit pour consulter plus d'épreuves corrigées.", limit));
+
+                    _context.GuestEpreuveAttempts.Add(new GuestEpreuveAttempt { IpAddress = ip, EpreuveId = id });
+                    await _context.SaveChangesAsync();
+                    viewed.Add(id);
+                }
+
+                remaining = Math.Max(0, limit - viewed.Count);
+            }
+
+            return Ok(new
+            {
+                id = epreuve.Id,
+                title = epreuve.Title,
+                year = epreuve.Year,
+                isCorrected = epreuve.IsCorrected,
+                subjectName = epreuve.Subject.Name,
+                levelName = epreuve.Level.Name,
+                pdfUrl = epreuve.PdfFile,
+                guestRemaining = remaining
+            });
         }
 
         // ----------------------------------------------------
