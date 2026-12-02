@@ -177,8 +177,7 @@ namespace ElearningAPI.Controllers
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
-            bool correct = question.CorrectAnswer.Trim().ToLower() ==
-                           dto.Answer.Trim().ToLower();
+            bool correct = AnswerMatcher.Matches(question.CorrectAnswer, dto.Answer);
 
             return Ok(new AnswerFeedbackDto
             {
@@ -267,9 +266,7 @@ namespace ElearningAPI.Controllers
             return questions.Select(q =>
             {
                 byQuestion.TryGetValue(q.Id, out var userAnswer);
-                var isCorrect = !string.IsNullOrWhiteSpace(q.CorrectAnswer)
-                    && !string.IsNullOrWhiteSpace(userAnswer)
-                    && q.CorrectAnswer.Trim().ToLower() == userAnswer.Trim().ToLower();
+                var isCorrect = AnswerMatcher.Matches(q.CorrectAnswer, userAnswer);
 
                 return new QuestionCorrectionDto
                 {
