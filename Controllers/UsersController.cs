@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ElearningAPI.DTOs.Users;
 using ElearningAPI.Models;
+using ElearningAPI.Helpers;
 
 namespace ElearningAPI.Controllers
 {
@@ -101,29 +102,28 @@ namespace ElearningAPI.Controllers
         public async Task<IActionResult> DeleteUser(Guid id)
         {
             // Empêcher un admin de supprimer son propre compte
-            var currentUserId = User.FindFirst("sub")?.Value;
-            if (currentUserId != null && Guid.Parse(currentUserId) == id)
+            if (User.GetUserId() == id)
                 return BadRequest("You cannot delete your own admin account.");
 
-            // Vérifier si c'est un Admin
-            var admin = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
-            if (admin != null)
-            {
-                _context.Users.Remove(admin);
-                await _context.SaveChangesAsync();
-                return Ok(new { message = "Admin user deleted successfully" });
-            }
-
-            // Vérifier si c'est un Student
+            // Un même compte existe dans Users ET dans Students ou Admins :
+            // il faut supprimer toutes les lignes.
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
             var student = await _context.Students.FirstOrDefaultAsync(s => s.Id == id);
-            if (student != null)
-            {
-                _context.Students.Remove(student);
-                await _context.SaveChangesAsync();
-                return Ok(new { message = "Student deleted successfully" });
-            }
+            var admin = await _context.Admins.FirstOrDefaultAsync(a => a.Id == id);
 
-            return NotFound("User not found");
+            if (user == null && student == null && admin == null)
+                return NotFound("User not found");
+
+            if (student != null) _context.Students.Remove(student);
+            if (admin != null) _context.Admins.Remove(admin);
+            if (user != null) _context.Users.Remove(user);
+
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = student != null ? "Student deleted successfully" : "Admin user deleted successfully"
+            });
         }
 
         // ----------------------------------------------------
@@ -134,29 +134,23 @@ namespace ElearningAPI.Controllers
         public async Task<IActionResult> DisableUser(Guid id)
         {
             // Empêcher un admin de se désactiver lui-même
-            var currentUserId = User.FindFirst("sub")?.Value;
-            if (currentUserId != null && Guid.Parse(currentUserId) == id)
+            if (User.GetUserId() == id)
                 return BadRequest("You cannot disable your own admin account.");
 
-            // Vérifier si c'est un Admin
-            var admin = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
-            if (admin != null)
-            {
-                admin.IsActive = false;
-                await _context.SaveChangesAsync();
-                return Ok(new { message = "Admin account disabled successfully" });
-            }
+            var found = await SetActiveAsync(id, false);
+            if (found == null)
+                return NotFound("User not found");
 
-            // Vérifier si c'est un Student
-            var student = await _context.Students.FirstOrDefaultAsync(s => s.Id == id);
-            if (student != null)
-            {
-                student.IsActive = false;
-                await _context.SaveChangesAsync();
-                return Ok(new { message = "Student account disabled successfully" });
-            }
+            // Couper les sessions en cours
+            var tokens = await _context.RefreshTokens
+                .Where(r => r.UserId == id && r.RevokedAt == null)
+                .ToListAsync();
+            foreach (var t in tokens)
+                t.RevokedAt = DateTime.UtcNow;
 
-            return NotFound("User not found");
+            await _context.SaveChangesAsync();
+
+            return Ok(new { message = $"{found} account disabled successfully" });
         }
 
         // ----------------------------------------------------
@@ -166,25 +160,30 @@ namespace ElearningAPI.Controllers
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> EnableUser(Guid id)
         {
-            // Vérifier si c'est un Admin
-            var admin = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
-            if (admin != null)
-            {
-                admin.IsActive = true;
-                await _context.SaveChangesAsync();
-                return Ok(new { message = "Admin account enabled successfully" });
-            }
+            var found = await SetActiveAsync(id, true);
+            if (found == null)
+                return NotFound("User not found");
 
-            // Vérifier si c'est un Student
+            await _context.SaveChangesAsync();
+
+            return Ok(new { message = $"{found} account enabled successfully" });
+        }
+
+        /// <summary>
+        /// Met à jour IsActive dans Users et Students. Renvoie "Student", "Admin" ou null.
+        /// </summary>
+        private async Task<string?> SetActiveAsync(Guid id, bool isActive)
+        {
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
             var student = await _context.Students.FirstOrDefaultAsync(s => s.Id == id);
-            if (student != null)
-            {
-                student.IsActive = true;
-                await _context.SaveChangesAsync();
-                return Ok(new { message = "Student account enabled successfully" });
-            }
 
-            return NotFound("User not found");
+            if (user == null && student == null)
+                return null;
+
+            if (user != null) user.IsActive = isActive;
+            if (student != null) student.IsActive = isActive;
+
+            return student != null || user?.UserType == "Student" ? "Student" : "Admin";
         }
     }
 }

@@ -7,15 +7,16 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text;
+using System.Threading.RateLimiting;
 
 DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Chargement dynamique selon l'environnement
-builder.Configuration
-    .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
-    .AddJsonFile("appsettings.Production.json", optional: true, reloadOnChange: true);
+// La configuration (appsettings.json, appsettings.{Environment}.json, puis variables
+// d'environnement et .env) est déjà chargée par CreateBuilder, dans cet ordre.
+// Ne pas recharger appsettings.json ici : il écraserait les variables d'environnement
+// qui portent les secrets (Jwt__Secret, EmailSettings__Password, ...).
 
 // DATABASE : SQLite en Development, SQL Server en Production
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -46,8 +47,8 @@ builder.Services.AddAuthentication(options =>
 .AddJwtBearer(options =>
 {
     var key = builder.Configuration["Jwt:Secret"];
-    if (string.IsNullOrEmpty(key))
-        throw new Exception("JWT Secret is missing in configuration.");
+    if (string.IsNullOrEmpty(key) || Encoding.UTF8.GetByteCount(key) < 32)
+        throw new Exception("Jwt:Secret is missing or shorter than 32 bytes. Set the Jwt__Secret environment variable.");
 
     options.TokenValidationParameters = new TokenValidationParameters
     {
@@ -65,6 +66,8 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
+    c.SchemaFilter<GuidSchemaFilter>();
+
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
@@ -102,9 +105,21 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddSwaggerGen(c =>
+// Limitation de débit sur l'authentification (force brute des mots de passe et des OTP).
+// Attention : derrière un reverse proxy (nginx), configurer les en-têtes transférés,
+// sinon tous les clients partagent l'adresse IP du proxy.
+builder.Services.AddRateLimiter(options =>
 {
-    c.SchemaFilter<GuidSchemaFilter>();
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitPerMinute", 20),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 // Email Service
@@ -127,6 +142,7 @@ app.UseSwaggerUI(options =>
 app.UseCors("AllowAll");
 
 // Auth
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

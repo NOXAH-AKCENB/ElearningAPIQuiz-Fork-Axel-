@@ -1,4 +1,5 @@
-﻿using ElearningAPI.DTOs.Score;
+﻿using ElearningAPI.Helpers;
+using ElearningAPI.DTOs.Score;
 using ElearningAPI.Models.Score;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -25,12 +26,12 @@ namespace ElearningAPI.Controllers
         public async Task<IActionResult> GetMyScores()
         {
 
-            var sub = User.FindFirst("sub")?.Value;
+            var userId = User.GetUserId();
 
-            if (sub == null)
-                return Unauthorized("Invalid token: missing 'sub' claim.");
+            if (userId == null)
+                return Unauthorized("Invalid token: missing user id claim.");
 
-            var studentId = Guid.Parse(sub);
+            var studentId = userId.Value;
 
             var scores = await _db.Scores
                 .Where(s => s.StudentId == studentId)

@@ -37,6 +37,9 @@ namespace ElearningAPI.Controllers
             if (file == null || file.Length == 0)
                 return BadRequest("Aucun fichier fourni.");
 
+            if (!IsPdf(file))
+                return BadRequest("Seuls les fichiers PDF sont acceptés.");
+
             var subject = await _context.Subjects.FindAsync(subjectId);
             if (subject == null)
                 return BadRequest("Invalid subjectId");
@@ -50,12 +53,12 @@ namespace ElearningAPI.Controllers
                 Directory.CreateDirectory(uploadsPath);
 
             // FORMATAGE DU NOM DE FICHIER
-            var safeTitle = title.Trim().Replace(" ", "_");
-            var safeSubject = subject.Name.Trim().Replace(" ", "_");
-            var safeLevel = level.Name.Trim().Replace(" ", "_");
+            var safeTitle = SafeSegment(title);
+            var safeSubject = SafeSegment(subject.Name);
+            var safeLevel = SafeSegment(level.Name);
             var safeYear = year.HasValue ? year.Value.ToString() : "Sans_Annee";
             var correctedLabel = isCorrected ? "Corrigé" : "Non_Corrigé";
-            var extension = Path.GetExtension(file.FileName);
+            var extension = ".pdf";
 
             var fileName = $"{safeTitle}_{safeYear}_{safeLevel}_{safeSubject}_{correctedLabel}{extension}";
             var filePath = Path.Combine(uploadsPath, fileName);
@@ -229,8 +232,8 @@ namespace ElearningAPI.Controllers
 
             if (!string.IsNullOrWhiteSpace(epreuve.PdfFile))
             {
-                var filePath = Path.Combine(_env.ContentRootPath, epreuve.PdfFile.TrimStart('/'));
-                if (System.IO.File.Exists(filePath))
+                var filePath = ResolveUploadPath(epreuve.PdfFile);
+                if (filePath != null && System.IO.File.Exists(filePath))
                     System.IO.File.Delete(filePath);
             }
 
@@ -266,12 +269,15 @@ namespace ElearningAPI.Controllers
             epreuve.LevelId = dto.LevelId;
             epreuve.IsCorrected = dto.IsCorrected;
 
+            if (dto.File != null && !IsPdf(dto.File))
+                return BadRequest("Seuls les fichiers PDF sont acceptés.");
+
             if (dto.File != null)
             {
                 if (!string.IsNullOrWhiteSpace(epreuve.PdfFile))
                 {
-                    var oldPath = Path.Combine(_env.ContentRootPath, epreuve.PdfFile.TrimStart('/'));
-                    if (System.IO.File.Exists(oldPath))
+                    var oldPath = ResolveUploadPath(epreuve.PdfFile);
+                    if (oldPath != null && System.IO.File.Exists(oldPath))
                         System.IO.File.Delete(oldPath);
                 }
 
@@ -280,12 +286,12 @@ namespace ElearningAPI.Controllers
                     Directory.CreateDirectory(uploadsPath);
 
                 // FORMATAGE DU NOM DE FICHIER
-                var safeTitle = dto.Title.Trim().Replace(" ", "_");
-                var safeSubject = subject.Name.Trim().Replace(" ", "_");
-                var safeLevel = level.Name.Trim().Replace(" ", "_");
+                var safeTitle = SafeSegment(dto.Title);
+                var safeSubject = SafeSegment(subject.Name);
+                var safeLevel = SafeSegment(level.Name);
                 var safeYear = dto.Year.HasValue ? dto.Year.Value.ToString() : "Sans_Annee";
                 var correctedLabel = dto.IsCorrected ? "Corrected" : "Not_Corrected";
-                var extension = Path.GetExtension(dto.File.FileName);
+                var extension = ".pdf";
 
                 var fileName = $"{safeTitle}_{safeYear}_{safeLevel}_{safeSubject}_{correctedLabel}{extension}";
                 var filePath = Path.Combine(uploadsPath, fileName);
@@ -312,6 +318,54 @@ namespace ElearningAPI.Controllers
                     LevelId = epreuve.LevelId
                 }
             });
+        }
+
+        // ----------------------------------------------------
+        // HELPERS
+        // ----------------------------------------------------
+
+        private static bool IsPdf(IFormFile file)
+        {
+            if (!string.Equals(Path.GetExtension(file.FileName), ".pdf", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            // Vérifier la signature "%PDF" au début du fichier
+            using var stream = file.OpenReadStream();
+            Span<byte> header = stackalloc byte[4];
+            return stream.Read(header) == 4
+                && header[0] == (byte)'%' && header[1] == (byte)'P'
+                && header[2] == (byte)'D' && header[3] == (byte)'F';
+        }
+
+        /// <summary>
+        /// Rend un texte utilisable dans un nom de fichier : pas de séparateur
+        /// de dossier, pas de "..", pas de caractère interdit.
+        /// </summary>
+        private static string SafeSegment(string? value)
+        {
+            var invalid = Path.GetInvalidFileNameChars();
+            var chars = (value ?? string.Empty).Trim()
+                .Select(c => invalid.Contains(c) || c == '/' || c == '\\' || char.IsWhiteSpace(c) ? '_' : c)
+                .ToArray();
+
+            var result = new string(chars).Replace("..", "_").Trim('.', '_');
+            if (result.Length > 80)
+                result = result[..80];
+
+            return string.IsNullOrEmpty(result) ? "Sans_Titre" : result;
+        }
+
+        /// <summary>
+        /// Convertit une URL "/Uploads/..." en chemin disque, uniquement s'il reste dans Uploads.
+        /// </summary>
+        private string? ResolveUploadPath(string publicUrl)
+        {
+            var uploadsRoot = Path.GetFullPath(Path.Combine(_env.ContentRootPath, "Uploads"));
+            var fullPath = Path.GetFullPath(Path.Combine(_env.ContentRootPath, publicUrl.TrimStart('/')));
+
+            return fullPath.StartsWith(uploadsRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                ? fullPath
+                : null;
         }
     }
 }

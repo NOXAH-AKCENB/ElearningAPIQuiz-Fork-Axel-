@@ -3,12 +3,15 @@ using ElearningAPI.Helpers;
 using ElearningAPI.Models;
 using ElearningAPI.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 
 namespace ElearningAPI.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [EnableRateLimiting("auth")]
     public class AuthController : ControllerBase
     {
         private readonly AppDbContext _db;
@@ -103,6 +106,12 @@ namespace ElearningAPI.Controllers
             if (dto == null)
                 return BadRequest("Invalid request");
 
+            // Seul le tout premier administrateur peut être créé sans être connecté.
+            // Ensuite, il faut être administrateur pour en créer un autre.
+            var adminExists = await _db.Users.AnyAsync(u => u.Role == "Admin");
+            if (adminExists && !User.IsInRole("Admin"))
+                return StatusCode(StatusCodes.Status403Forbidden, "Only an administrator can create another administrator.");
+
             if (string.IsNullOrWhiteSpace(dto.Name))
                 return BadRequest("Name is required");
 
@@ -191,19 +200,20 @@ namespace ElearningAPI.Controllers
                 return Unauthorized("Invalid credentials");
 
             // Vérification du mot de passe
-            if (user.PasswordHash != PasswordHasher.Hash(dto.Password))
+            if (!PasswordHasher.Verify(user.PasswordHash, dto.Password))
                 return Unauthorized("Invalid password");
+
+            // Un compte désactivé par un administrateur ne peut pas se connecter
+            if (!user.IsActive)
+                return StatusCode(StatusCodes.Status403Forbidden, "Account disabled");
+
+            // Migration transparente des anciens hachages SHA-256 non salés
+            if (PasswordHasher.NeedsRehash(user.PasswordHash))
+                await SetPasswordHashAsync(user, PasswordHasher.Hash(dto.Password));
 
             // Mise à jour de la dernière connexion
             user.LastConnectedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
-
-            // Activer le compte si première connexion
-            if (!user.IsActive)
-            {
-                user.IsActive = true;
-                await _db.SaveChangesAsync();
-            }
 
             // Génération des tokens
             var accessToken = JwtHelper.GenerateAccessToken(user, _config);
@@ -231,12 +241,8 @@ namespace ElearningAPI.Controllers
                 if (student == null)
                     return NotFound("Student profile not found");
 
-                // Activer le compte Student si première connexion
                 if (!student.IsActive)
-                {
-                    student.IsActive = true;
-                    await _db.SaveChangesAsync();
-                }
+                    return StatusCode(StatusCodes.Status403Forbidden, "Account disabled");
 
                 return Ok(new
                 {
@@ -298,6 +304,9 @@ namespace ElearningAPI.Controllers
                 return Unauthorized("Refresh token expired");
 
             var user = stored.User;
+
+            if (!user.IsActive)
+                return StatusCode(StatusCodes.Status403Forbidden, "Account disabled");
 
             var newAccessToken = JwtHelper.GenerateAccessToken(user, _config);
             var newRefreshToken = JwtHelper.GenerateRefreshToken();
@@ -369,9 +378,10 @@ namespace ElearningAPI.Controllers
                 return BadRequest("User email is invalid.");
 
             // Générer OTP (6 chiffres)
-            var otp = new Random().Next(100000, 999999).ToString();
+            await InvalidatePendingOtpsAsync(user.Id);
 
-            var otpHash = PasswordHasher.Hash(otp);
+            var otp = GenerateOtp();
+            var otpHash = PasswordHasher.HashOtp(otp);
 
             var resetOtp = new PasswordResetOtp
             {
@@ -408,8 +418,7 @@ namespace ElearningAPI.Controllers
             if (string.IsNullOrWhiteSpace(dto.Otp))
                 return BadRequest("OTP is required.");
 
-            var otpEntry = await _db.PasswordResetOtps
-                .FirstOrDefaultAsync(o => o.OtpHash == PasswordHasher.Hash(dto.Otp));
+            var otpEntry = await FindOtpAsync(dto.Otp, dto.Email);
 
             if (otpEntry == null)
                 return BadRequest("Invalid OTP.");
@@ -448,8 +457,7 @@ namespace ElearningAPI.Controllers
             if (dto.NewPassword != dto.ConfirmPassword)
                 return BadRequest("Passwords do not match.");
 
-            var otpEntry = await _db.PasswordResetOtps
-                .FirstOrDefaultAsync(o => o.OtpHash == PasswordHasher.Hash(dto.Otp));
+            var otpEntry = await FindOtpAsync(dto.Otp, dto.Email);
 
             if (otpEntry == null)
                 return BadRequest("Invalid OTP.");
@@ -470,11 +478,15 @@ namespace ElearningAPI.Controllers
             if (user == null)
                 return BadRequest("User not found.");
 
-            // Mettre à jour le mot de passe
-            user.PasswordHash = PasswordHasher.Hash(dto.NewPassword);
+            // Mettre à jour le mot de passe (Users + Students/Admins)
+            await SetPasswordHashAsync(user, PasswordHasher.Hash(dto.NewPassword));
 
-            // Invalider l’OTP
+            // Invalider l'OTP et tous les autres codes en attente
             otpEntry.Used = true;
+            await InvalidatePendingOtpsAsync(user.Id);
+
+            // Déconnecter toutes les sessions existantes
+            await RevokeRefreshTokensAsync(user.Id);
 
             await _db.SaveChangesAsync();
 
@@ -495,8 +507,10 @@ namespace ElearningAPI.Controllers
                 return Ok(new { message = "If an account exists, a new OTP has been sent." });
 
             // Générer un nouveau OTP
-            var otp = new Random().Next(100000, 999999).ToString();
-            var otpHash = PasswordHasher.Hash(otp);
+            await InvalidatePendingOtpsAsync(user.Id);
+
+            var otp = GenerateOtp();
+            var otpHash = PasswordHasher.HashOtp(otp);
 
             // Charger la durée depuis appsettings.json
             var expirationMinutes = _config.GetValue<int>("OtpSettings:ExpirationMinutes");
@@ -521,14 +535,75 @@ namespace ElearningAPI.Controllers
             <p>Ce code expire dans <strong>{expirationMinutes} minutes</strong>.</p>
             ";
 
+            if (string.IsNullOrWhiteSpace(user.Email))
+                return BadRequest("User email is invalid.");
+
             await _emailService.SendAsync(user.Email, "New Password Reset OTP", body);
 
             return Ok(new { message = "If an account exists, a new OTP has been sent." });
         }
 
+        // ---------------- HELPERS ----------------
 
+        private static string GenerateOtp() =>
+            RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
+        private async Task<PasswordResetOtp?> FindOtpAsync(string otp, string? email)
+        {
+            var hash = PasswordHasher.HashOtp(otp.Trim());
+            var query = _db.PasswordResetOtps.Where(o => o.OtpHash == hash && !o.Used);
 
+            // Si l'application envoie l'email, le code est limité à ce compte
+            if (!string.IsNullOrWhiteSpace(email))
+            {
+                var userId = await _db.Users
+                    .Where(u => u.Email == email)
+                    .Select(u => (Guid?)u.Id)
+                    .FirstOrDefaultAsync();
 
+                if (userId == null)
+                    return null;
+
+                query = query.Where(o => o.UserId == userId.Value);
+            }
+
+            return await query
+                .OrderByDescending(o => o.CreatedAt)
+                .FirstOrDefaultAsync();
+        }
+
+        private async Task InvalidatePendingOtpsAsync(Guid userId)
+        {
+            var pending = await _db.PasswordResetOtps
+                .Where(o => o.UserId == userId && !o.Used)
+                .ToListAsync();
+
+            foreach (var o in pending)
+                o.Used = true;
+        }
+
+        private async Task RevokeRefreshTokensAsync(Guid userId)
+        {
+            var now = DateTime.UtcNow;
+            var tokens = await _db.RefreshTokens
+                .Where(r => r.UserId == userId && r.RevokedAt == null)
+                .ToListAsync();
+
+            foreach (var t in tokens)
+                t.RevokedAt = now;
+        }
+
+        private async Task SetPasswordHashAsync(User user, string hash)
+        {
+            user.PasswordHash = hash;
+
+            var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == user.Id);
+            if (student != null)
+                student.PasswordHash = hash;
+
+            var admin = await _db.Admins.FirstOrDefaultAsync(a => a.Id == user.Id);
+            if (admin != null)
+                admin.PasswordHash = hash;
+        }
     }
 }

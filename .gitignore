@@ -10,12 +10,19 @@
 *.userosscache
 *.sln.docstates
 
-.elearning.db
-.elearning.db-shm
-.elearning.db-wal
+# Base SQLite locale (contient des données utilisateur)
+*.db
+*.db-shm
+*.db-wal
 
 
 .env
+.env.*
+!.env.example
+
+# Fichiers envoyés par les utilisateurs
+Uploads/Epreuves/*
+Uploads/Avatars/*
 
 
 # User-specific files (MonoDevelop/Xamarin Studio)

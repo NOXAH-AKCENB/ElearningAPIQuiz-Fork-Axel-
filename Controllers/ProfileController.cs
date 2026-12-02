@@ -16,6 +16,9 @@ namespace ElearningAPI.Controllers
         private readonly AppDbContext _db;
         private readonly IWebHostEnvironment _env;
 
+        private static readonly HashSet<string> AllowedAvatarExtensions = new() { ".jpg", ".jpeg", ".png", ".webp" };
+        private const long MaxAvatarBytes = 5 * 1024 * 1024;
+
         public ProfileController(AppDbContext db, IWebHostEnvironment env)
         {
             _db = db;
@@ -223,7 +226,7 @@ namespace ElearningAPI.Controllers
                 return BadRequest("Current email is incorrect.");
 
             // 2. Vérifier le mot de passe (même logique que LOGIN)
-            if (user.PasswordHash != PasswordHasher.Hash(dto.Password))
+            if (!PasswordHasher.Verify(user.PasswordHash, dto.Password))
                 return Unauthorized("Invalid password");
 
             // 3. Vérifier que le nouvel email n’est pas déjà utilisé
@@ -284,7 +287,7 @@ namespace ElearningAPI.Controllers
                 return BadRequest("Current phone is incorrect.");
 
             // 2. Vérifier le mot de passe (même logique que LOGIN)
-            if (user.PasswordHash != PasswordHasher.Hash(dto.Password))
+            if (!PasswordHasher.Verify(user.PasswordHash, dto.Password))
                 return Unauthorized("Invalid password");
 
             // 3. Vérifier que le nouveau numéro n'existe pas déjà
@@ -337,23 +340,32 @@ namespace ElearningAPI.Controllers
                 return NotFound("User not found.");
 
             // 1. Vérifier l'ancien mot de passe
-            if (user.PasswordHash != PasswordHasher.Hash(dto.CurrentPassword))
+            if (!PasswordHasher.Verify(user.PasswordHash, dto.CurrentPassword))
                 return Unauthorized("Current password is incorrect.");
 
             // 2. Vérifier que le nouveau mot de passe est différent
             if (dto.CurrentPassword == dto.NewPassword)
                 return BadRequest("New password must be different from the current password.");
 
-            // 3. Mettre à jour le mot de passe
-            user.PasswordHash = PasswordHasher.Hash(dto.NewPassword);
+            // 3. Mettre à jour le mot de passe (même hachage dans toutes les tables)
+            var newHash = PasswordHasher.Hash(dto.NewPassword);
+            user.PasswordHash = newHash;
 
-            // 4. Mise à jour dans Students si applicable
-            if (user.UserType == "Student")
-            {
-                var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == guid);
-                if (student != null)
-                    student.PasswordHash = PasswordHasher.Hash(dto.NewPassword);
-            }
+            // 4. Mise à jour dans Students / Admins si applicable
+            var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == guid);
+            if (student != null)
+                student.PasswordHash = newHash;
+
+            var admin = await _db.Admins.FirstOrDefaultAsync(a => a.Id == guid);
+            if (admin != null)
+                admin.PasswordHash = newHash;
+
+            // 5. Révoquer les sessions existantes ("Please login again")
+            var tokens = await _db.RefreshTokens
+                .Where(r => r.UserId == guid && r.RevokedAt == null)
+                .ToListAsync();
+            foreach (var t in tokens)
+                t.RevokedAt = DateTime.UtcNow;
 
             await _db.SaveChangesAsync();
 
@@ -393,7 +405,14 @@ namespace ElearningAPI.Controllers
             if (!Directory.Exists(folder))
                 Directory.CreateDirectory(folder);
 
-            var fileName = $"{guid}{Path.GetExtension(file.FileName)}";
+            var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!AllowedAvatarExtensions.Contains(extension))
+                return BadRequest("Only .jpg, .jpeg, .png and .webp images are allowed");
+
+            if (file.Length > MaxAvatarBytes)
+                return BadRequest("File is too large (max 5 MB)");
+
+            var fileName = $"{guid}{extension}";
             var filePath = Path.Combine(folder, fileName);
 
             using (var stream = new FileStream(filePath, FileMode.Create))

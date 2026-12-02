@@ -1,4 +1,5 @@
-﻿using ElearningAPI.DTOs.Quiz;
+﻿using ElearningAPI.Helpers;
+using ElearningAPI.DTOs.Quiz;
 using ElearningAPI.Models;
 using ElearningAPI.Models.Quiz;
 using ElearningAPI.Models.Score;
@@ -162,12 +163,9 @@ namespace ElearningAPI.Controllers
 
             if (isAuthenticated)
             {
-                userId = Guid.Parse(
-                    User.FindFirst("sub")?.Value ??
-                    User.FindFirst("nameid")?.Value ??
-                    User.FindFirst("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")?.Value ??
-                    throw new Exception("User ID claim not found in token")
-                );
+                userId = User.GetUserId();
+                if (userId == null)
+                    return Unauthorized("Invalid token");
             }
             else
             {
@@ -200,7 +198,9 @@ namespace ElearningAPI.Controllers
                 ? 0
                 : (float)correct / quiz.Questions.Count * 100;
 
-            if (isAuthenticated)
+            var isStudent = isAuthenticated && User.IsInRole("Student");
+
+            if (isStudent)
             {
                 var score = new Score
                 {
