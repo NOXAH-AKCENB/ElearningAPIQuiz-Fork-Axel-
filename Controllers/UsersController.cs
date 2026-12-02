@@ -25,8 +25,10 @@ namespace ElearningAPI.Controllers
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> GetAllUsers()
         {
-            // ADMIN USERS
+            // ADMIN USERS — les élèves existent aussi dans Users (même Id) :
+            // on les exclut ici pour ne pas les lister deux fois.
             var admins = await _context.Users
+                .Where(u => !_context.Students.Any(s => s.Id == u.Id))
                 .Select(u => new UserFullDto
                 {
                     Id = u.Id,
@@ -85,6 +87,20 @@ namespace ElearningAPI.Controllers
                     IsMember = s.IsMember
                 })
                 .ToListAsync();
+
+            // La connexion met à jour Users : on reprend ces valeurs pour les élèves.
+            var studentIds = students.Select(s => s.Id).ToList();
+            var accounts = await _context.Users
+                .Where(u => studentIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.LastConnectedAt, u.LastActivityAt, u.IsActive })
+                .ToDictionaryAsync(u => u.Id);
+            foreach (var s in students)
+            {
+                if (!accounts.TryGetValue(s.Id, out var acc)) continue;
+                s.LastConnectedAt = acc.LastConnectedAt ?? s.LastConnectedAt;
+                s.LastActivityAt = acc.LastActivityAt ?? s.LastActivityAt;
+                s.IsActive = acc.IsActive && (s.IsActive ?? true);
+            }
 
             // Fusion des deux listes
             var allUsers = admins.Concat(students)

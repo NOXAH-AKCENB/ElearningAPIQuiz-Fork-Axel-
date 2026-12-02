@@ -48,6 +48,8 @@ namespace ElearningAPI.Controllers
                 query = query.Where(e => e.Title.ToLower().Contains(term) || e.Subject.Name.ToLower().Contains(term));
             }
 
+            var isAdmin = User.IsInRole("Admin");
+
             var list = await query
                 .OrderByDescending(e => e.Year)
                 .ThenBy(e => e.Title)
@@ -61,7 +63,7 @@ namespace ElearningAPI.Controllers
                     SubjectName = e.Subject.Name,
                     LevelId = e.LevelId,
                     LevelName = e.Level.Name,
-                    PdfUrl = e.IsCorrected ? null : e.PdfFile
+                    PdfUrl = e.IsCorrected && !isAdmin ? null : e.PdfFile
                 })
                 .ToListAsync();
 

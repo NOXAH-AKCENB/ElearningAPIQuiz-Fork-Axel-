@@ -14,7 +14,7 @@ namespace ElearningAPI.Controllers
         public Guid LevelId { get; set; }
         public string LevelName { get; set; } = default!;
 
-        // Lien direct vers le PDF : seulement pour les épreuves non corrigées.
+        // Lien direct vers le PDF : épreuves non corrigées (et toutes pour un admin).
         // Les corrigés s'ouvrent via POST /api/Epreuve/{id}/open (quota invité).
         public string? PdfUrl { get; set; }
     }
