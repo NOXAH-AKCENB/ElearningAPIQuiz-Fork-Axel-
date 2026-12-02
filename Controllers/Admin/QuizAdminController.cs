@@ -271,5 +271,79 @@ namespace ElearningAPI.Controllers.Admin
         }
 
 
-    }
+    
+        // ----------------------------------------------------
+        // IMPORT : banque de quiz (filière et matière désignées par leur nom).
+        // Idempotent : un quiz de même titre, filière et matière est ignoré.
+        // ----------------------------------------------------
+        public class ImportQuestionDto
+        {
+            public string Statement { get; set; } = "";
+            public List<string> Options { get; set; } = new();
+            public string CorrectAnswer { get; set; } = "";
+            public string? Explanation { get; set; }
+            public float Points { get; set; } = 1;
+        }
+
+        public class ImportQuizDto
+        {
+            public string Title { get; set; } = "";
+            public string Level { get; set; } = "";
+            public string Subject { get; set; } = "";
+            public int DurationMinutes { get; set; } = 10;
+            public float Coefficient { get; set; } = 1;
+            public List<ImportQuestionDto> Questions { get; set; } = new();
+        }
+
+        [HttpPost("import")]
+        [RequestSizeLimit(5_000_000)]
+        public async Task<IActionResult> Import(List<ImportQuizDto> quizzes)
+        {
+            static string Key(string s) => s.Trim().ToLowerInvariant();
+            var levels = (await _db.Levels.ToListAsync()).GroupBy(l => Key(l.Name)).ToDictionary(g => g.Key, g => g.First().Id);
+            var subjects = (await _db.Subjects.ToListAsync()).GroupBy(x => Key(x.Name)).ToDictionary(g => g.Key, g => g.First().Id);
+            var existing = (await _db.Quizzes.Select(q => new { q.Title, q.LevelId, q.SubjectId }).ToListAsync())
+                .Select(q => (Key(q.Title), q.LevelId, q.SubjectId)).ToHashSet();
+
+            var created = new List<string>();
+            var skipped = new List<string>();
+            foreach (var dto in quizzes ?? new())
+            {
+                var label = $"{dto.Title} ({dto.Level}, {dto.Subject})";
+                if (string.IsNullOrWhiteSpace(dto.Title)) { skipped.Add("(sans titre) : titre manquant"); continue; }
+                if (!levels.TryGetValue(Key(dto.Level), out var levelId)) { skipped.Add($"{label} : filière introuvable"); continue; }
+                if (!subjects.TryGetValue(Key(dto.Subject), out var subjectId)) { skipped.Add($"{label} : matière introuvable"); continue; }
+                if (existing.Contains((Key(dto.Title), levelId, subjectId))) { skipped.Add($"{label} : déjà présent"); continue; }
+                var invalid = dto.Questions.FirstOrDefault(q => string.IsNullOrWhiteSpace(q.Statement) || q.Options.Count < 2 || !q.Options.Contains(q.CorrectAnswer));
+                if (dto.Questions.Count == 0 || invalid != null) { skipped.Add($"{label} : question invalide"); continue; }
+
+                var quiz = new Quizzes
+                {
+                    Title = dto.Title.Trim(),
+                    DurationMinutes = Math.Clamp(dto.DurationMinutes, 1, 300),
+                    LevelId = levelId,
+                    SubjectId = subjectId,
+                    Coefficient = dto.Coefficient,
+                    IsActive = true,
+                };
+                foreach (var q in dto.Questions)
+                {
+                    quiz.Questions.Add(new Question
+                    {
+                        Statement = q.Statement.Trim(),
+                        Type = QuestionType.QCM,
+                        Options = q.Options,
+                        CorrectAnswer = q.CorrectAnswer,
+                        Explanation = q.Explanation?.Trim() ?? "",
+                        Points = q.Points > 0 ? q.Points : 1,
+                    });
+                }
+                _db.Quizzes.Add(quiz);
+                existing.Add((Key(quiz.Title), levelId, subjectId));
+                created.Add(label);
+            }
+            await _db.SaveChangesAsync();
+            return Ok(new { created = created.Count, skipped = skipped.Count, createdQuizzes = created, skippedQuizzes = skipped });
+        }
+}
 }
