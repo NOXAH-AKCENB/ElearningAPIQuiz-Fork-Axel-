@@ -1,7 +1,9 @@
 using dotenv.net;
 using ElearningAPI.Services;
 using ElearningAPI.Settings;
+using ElearningAPI.Helpers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
@@ -18,12 +20,16 @@ var builder = WebApplication.CreateBuilder(args);
 // Ne pas recharger appsettings.json ici : il écraserait les variables d'environnement
 // qui portent les secrets (Jwt__Secret, EmailSettings__Password, ...).
 
-// DATABASE : SQLite en Development, SQL Server en Production
+// DATABASE : Database:Provider = "Sqlite" ou "SqlServer".
+// Par défaut : SQLite en Development, SQL Server ailleurs. Les migrations du projet sont
+// générées pour SQLite : le déploiement Docker utilise donc SQLite (fichier sur volume).
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+    var provider = builder.Configuration["Database:Provider"]
+        ?? (builder.Environment.IsDevelopment() ? "Sqlite" : "SqlServer");
 
-    if (builder.Environment.IsDevelopment())
+    if (provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
     {
         // SQLite en local
         options.UseSqlite(connectionString);
@@ -34,6 +40,20 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         options.UseSqlServer(connectionString);
     }
 });
+
+// Derrière un proxy inverse (Caddy, nginx) : retrouver l'IP réelle du client, utilisée par
+// les quotas invités et la limitation de débit. À n'activer que si l'API n'est joignable
+// QUE par le proxy (cas du docker-compose fourni), sinon l'en-tête peut être falsifié.
+if (builder.Configuration.GetValue("ReverseProxy:TrustForwardedHeaders", false))
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        o.KnownNetworks.Clear();
+        o.KnownProxies.Clear();
+        o.ForwardLimit = 1;
+    });
+}
 
 // Controllers
 builder.Services.AddControllers();
@@ -136,6 +156,13 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
     using var scope = app.Services.CreateScope();
     scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
 }
+
+// Premier administrateur créé au démarrage (Bootstrap:AdminEmail / AdminPassword) :
+// évite qu'un inconnu ne le crée via signup-admin sur un serveur fraîchement déployé.
+await BootstrapAdmin.EnsureAsync(app.Services, app.Configuration, app.Logger);
+
+if (app.Configuration.GetValue("ReverseProxy:TrustForwardedHeaders", false))
+    app.UseForwardedHeaders();
 
 // Swagger
 app.UseSwagger();
