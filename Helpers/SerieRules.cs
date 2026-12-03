@@ -6,12 +6,23 @@ namespace ElearningAPI.Helpers
     public static class SerieRules
     {
         /// <summary>Série d'un contenu (quiz, épreuve, chapitre) : facultative, mais de la bonne classe.</summary>
-        public static async Task<string?> CheckContentAsync(AppDbContext db, Guid? serieId, Guid levelId)
+        public static async Task<string?> CheckContentAsync(AppDbContext db, Guid? serieId, Guid levelId, Guid? subjectId = null)
         {
             if (serieId == null) return null;
             var serie = await db.Series.AsNoTracking().FirstOrDefaultAsync(s => s.Id == serieId);
             if (serie == null) return "Série introuvable.";
-            return serie.LevelId == levelId ? null : "Cette série n'appartient pas à la classe choisie.";
+            if (serie.LevelId != levelId) return "Cette série n'appartient pas à la classe choisie.";
+            if (subjectId != null)
+            {
+                // Une série qui déclare ses matières n'accepte que celles-là.
+                var declared = await db.SerieSubjects.AsNoTracking().Where(x => x.SerieId == serieId).Select(x => x.SubjectId).ToListAsync();
+                if (declared.Count > 0 && !declared.Contains(subjectId.Value))
+                {
+                    var name = await db.Subjects.AsNoTracking().Where(s => s.Id == subjectId).Select(s => s.Name).FirstOrDefaultAsync();
+                    return $"La matière « {name} » ne fait pas partie de la série « {serie.Name} ».";
+                }
+            }
+            return null;
         }
 
         /// <summary>

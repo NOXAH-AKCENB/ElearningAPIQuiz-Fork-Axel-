@@ -21,6 +21,8 @@ namespace ElearningAPI.Controllers.Admin
             public string? Description { get; set; }
             public int? Order { get; set; }
             public Guid LevelId { get; set; }
+            /// <summary>Matières de la série ; absent = inchangé, vide = toutes les matières permises.</summary>
+            public List<Guid>? SubjectIds { get; set; }
         }
 
         public class ImportSerieDto
@@ -29,6 +31,8 @@ namespace ElearningAPI.Controllers.Admin
             public string Name { get; set; } = "";
             public string? Description { get; set; }
             public int? Order { get; set; }
+            /// <summary>Noms de matières (appliqués seulement à une série créée par l'import).</summary>
+            public List<string>? Subjects { get; set; }
         }
 
         private static string? Validate(SerieDto dto)
@@ -40,9 +44,10 @@ namespace ElearningAPI.Controllers.Admin
             return null;
         }
 
-        private static object View(Serie s, int students, int contents) => new
+        private object View(Serie s, int students, int contents) => new
         {
-            s.Id, s.Name, s.Description, s.Order, s.LevelId, studentsCount = students, contentsCount = contents
+            s.Id, s.Name, s.Description, s.Order, s.LevelId, studentsCount = students, contentsCount = contents,
+            subjectIds = _db.SerieSubjects.AsNoTracking().Where(x => x.SerieId == s.Id).Select(x => x.SubjectId).ToList()
         };
 
         [HttpGet]
@@ -55,6 +60,7 @@ namespace ElearningAPI.Controllers.Admin
                 .Select(s => new
                 {
                     s.Id, s.Name, s.Description, s.Order, s.LevelId, levelName = s.Level.Name,
+                    subjectIds = _db.SerieSubjects.Where(x => x.SerieId == s.Id).Select(x => x.SubjectId).ToList(),
                     studentsCount = _db.Students.Count(x => x.SerieId == s.Id),
                     contentsCount = _db.Quizzes.Count(x => x.SerieId == s.Id)
                         + _db.Epreuves.Count(x => x.SerieId == s.Id)
@@ -78,6 +84,8 @@ namespace ElearningAPI.Controllers.Admin
             var serie = new Serie { Name = name, Description = Clean(dto.Description), Order = dto.Order ?? next, LevelId = dto.LevelId };
             _db.Series.Add(serie);
             await _db.SaveChangesAsync();
+            var subjectError = await SetSubjectsAsync(serie, dto.SubjectIds);
+            if (subjectError != null) return BadRequest(subjectError);
             return Ok(View(serie, 0, 0));
         }
 
@@ -97,6 +105,8 @@ namespace ElearningAPI.Controllers.Admin
             serie.Description = Clean(dto.Description);
             if (dto.Order.HasValue) serie.Order = dto.Order.Value;
             await _db.SaveChangesAsync();
+            var subjectError = await SetSubjectsAsync(serie, dto.SubjectIds);
+            if (subjectError != null) return BadRequest(subjectError);
             return Ok(View(serie, 0, 0));
         }
 
@@ -136,6 +146,7 @@ namespace ElearningAPI.Controllers.Admin
             static string Key(string s) => s.Trim().ToLowerInvariant();
             var levels = (await _db.Levels.ToListAsync()).GroupBy(l => Key(l.Name)).ToDictionary(g => g.Key, g => g.First().Id);
             var known = (await _db.Series.ToListAsync()).Select(s => (s.LevelId, Key(s.Name))).ToHashSet();
+            var subjectsByName = (await _db.Subjects.ToListAsync()).GroupBy(s => Key(s.Name)).ToDictionary(g => g.Key, g => g.First().Id);
             int created = 0;
             var skipped = new List<string>();
             foreach (var dto in series ?? new())
@@ -145,11 +156,43 @@ namespace ElearningAPI.Controllers.Admin
                 if (!levels.TryGetValue(Key(dto.Level), out var levelId)) { skipped.Add($"{label} : filière introuvable"); continue; }
                 if (!known.Add((levelId, Key(dto.Name)))) continue;
                 var next = (known.Count(k => k.LevelId == levelId));
-                _db.Series.Add(new Serie { Name = dto.Name.Trim(), Description = Clean(dto.Description), Order = dto.Order ?? next, LevelId = levelId });
+                var newSerie = new Serie { Name = dto.Name.Trim(), Description = Clean(dto.Description), Order = dto.Order ?? next, LevelId = levelId };
+                _db.Series.Add(newSerie);
+                foreach (var subjectName in dto.Subjects ?? new())
+                {
+                    if (!subjectsByName.TryGetValue(Key(subjectName), out var sid)) { skipped.Add($"{label} : matière introuvable « {subjectName} »"); continue; }
+                    _db.SerieSubjects.Add(new SerieSubject { SerieId = newSerie.Id, SubjectId = sid });
+                }
                 created++;
             }
             await _db.SaveChangesAsync();
             return Ok(new { created, skipped = skipped.Count, skippedSeries = skipped });
+        }
+
+        /// <summary>Définit les matières d'une série. Retirer une matière est refusé si des contenus de la série l'utilisent.</summary>
+        private async Task<string?> SetSubjectsAsync(Serie serie, List<Guid>? subjectIds)
+        {
+            if (subjectIds == null) return null;
+            var wanted = subjectIds.Distinct().ToList();
+            if (await _db.Subjects.CountAsync(s => wanted.Contains(s.Id)) != wanted.Count) return "Matière introuvable.";
+            if (wanted.Count > 0)
+            {
+                var used = await _db.Quizzes.Where(q => q.SerieId == serie.Id).Select(q => q.SubjectId)
+                    .Concat(_db.Epreuves.Where(e => e.SerieId == serie.Id).Select(e => e.SubjectId))
+                    .Concat(_db.Chapters.Where(c => c.SerieId == serie.Id).Select(c => c.SubjectId)).Distinct().ToListAsync();
+                var blocking = used.Where(u => !wanted.Contains(u)).ToList();
+                if (blocking.Count > 0)
+                {
+                    var names = await _db.Subjects.Where(s => blocking.Contains(s.Id)).Select(s => s.Name).ToListAsync();
+                    return $"Des contenus de la série utilisent encore : {string.Join(", ", names)}. Déplace-les ou supprime-les d'abord.";
+                }
+            }
+            var current = await _db.SerieSubjects.Where(x => x.SerieId == serie.Id).ToListAsync();
+            _db.SerieSubjects.RemoveRange(current.Where(c => !wanted.Contains(c.SubjectId)));
+            foreach (var id in wanted.Where(w => current.All(c => c.SubjectId != w)))
+                _db.SerieSubjects.Add(new SerieSubject { SerieId = serie.Id, SubjectId = id });
+            await _db.SaveChangesAsync();
+            return null;
         }
 
         private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

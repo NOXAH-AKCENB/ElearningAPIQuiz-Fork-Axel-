@@ -1064,6 +1064,21 @@ namespace ElearningAPI.Migrations
                     b.ToTable("Series");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.School.SerieSubject", b =>
+                {
+                    b.Property<Guid>("SerieId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("SerieId", "SubjectId");
+
+                    b.HasIndex("SubjectId");
+
+                    b.ToTable("SerieSubjects");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.School.Subject", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1615,6 +1630,25 @@ namespace ElearningAPI.Migrations
                         .IsRequired();
 
                     b.Navigation("Level");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.School.SerieSubject", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.School.Serie", "Serie")
+                        .WithMany()
+                        .HasForeignKey("SerieId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ElearningAPI.Models.School.Subject", "Subject")
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Serie");
+
+                    b.Navigation("Subject");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.Score.Score", b =>

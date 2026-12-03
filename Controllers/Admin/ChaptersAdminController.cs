@@ -164,7 +164,7 @@ namespace ElearningAPI.Controllers.Admin
             if (dto.Order is < 0 or > 1000) return "Position invalide.";
             if (!await _db.Subjects.AnyAsync(s => s.Id == dto.SubjectId)) return "Matière introuvable.";
             if (!await _db.Levels.AnyAsync(l => l.Id == dto.LevelId)) return "Niveau introuvable.";
-            var serieError = await SerieRules.CheckContentAsync(_db, dto.SerieId, dto.LevelId);
+            var serieError = await SerieRules.CheckContentAsync(_db, dto.SerieId, dto.LevelId, dto.SubjectId);
             if (serieError != null) return serieError;
             var lower = name.ToLower();
             var duplicate = await _db.Chapters.AnyAsync(c =>

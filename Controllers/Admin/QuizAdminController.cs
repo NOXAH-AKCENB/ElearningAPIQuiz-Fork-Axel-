@@ -90,7 +90,7 @@ namespace ElearningAPI.Controllers.Admin
             var chapterError = await CheckChapterAsync(dto.ChapterId, dto.SubjectId.Value, dto.LevelId.Value);
             if (chapterError != null)
                 return BadRequest(chapterError);
-            var serieError = await SerieRules.CheckContentAsync(_db, dto.SerieId, dto.LevelId.Value);
+            var serieError = await SerieRules.CheckContentAsync(_db, dto.SerieId, dto.LevelId.Value, dto.SubjectId);
             if (serieError != null)
                 return BadRequest(serieError);
 
@@ -335,7 +335,7 @@ namespace ElearningAPI.Controllers.Admin
             var chapterError = await CheckChapterAsync(dto.ChapterId, dto.SubjectId, dto.LevelId);
             if (chapterError != null)
                 return BadRequest(chapterError);
-            var serieError = await SerieRules.CheckContentAsync(_db, dto.SerieId, dto.LevelId);
+            var serieError = await SerieRules.CheckContentAsync(_db, dto.SerieId, dto.LevelId, dto.SubjectId);
             if (serieError != null)
                 return BadRequest(serieError);
 

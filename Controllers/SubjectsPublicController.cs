@@ -9,18 +9,25 @@ namespace ElearningAPI.Controllers
     public class SubjectsPublicController : ControllerBase
     {
         private readonly AppDbContext _db;
+        private readonly ElearningAPI.Services.AccessService _access;
 
-        public SubjectsPublicController(AppDbContext db)
+        public SubjectsPublicController(AppDbContext db, ElearningAPI.Services.AccessService access)
         {
             _db = db;
+            _access = access;
         }
 
         // GET /api/subjects
         [HttpGet]
         public async Task<IActionResult> GetSubjects()
         {
-            var subjects = await _db.Subjects.ToListAsync();
-            return Ok(subjects);
+            var query = _db.Subjects.AsQueryable();
+            // Un élève dont la série déclare ses matières ne voit que celles-là (matières différentes selon la série).
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var serieId = viewer.Student?.SerieId;
+            if (serieId != null && await _db.SerieSubjects.AnyAsync(x => x.SerieId == serieId))
+                query = query.Where(s => _db.SerieSubjects.Any(x => x.SerieId == serieId && x.SubjectId == s.Id));
+            return Ok(await query.ToListAsync());
         }
 
         // GET /api/subjects/{id}

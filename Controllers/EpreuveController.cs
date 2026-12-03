@@ -221,7 +221,7 @@ namespace ElearningAPI.Controllers
 
             var linkError = await ValidateSujetLinkAsync(null, isCorrected, sujetId, subjectId, levelId);
             if (linkError != null) return linkError;
-            var serieError = await SerieRules.CheckContentAsync(_context, serieId, levelId);
+            var serieError = await SerieRules.CheckContentAsync(_context, serieId, levelId, subjectId);
             if (serieError != null) return BadRequest(serieError);
 
             var uploadsPath = Path.Combine(_env.ContentRootPath, "Uploads", "Epreuves");
@@ -445,7 +445,7 @@ namespace ElearningAPI.Controllers
 
             var linkError = await ValidateSujetLinkAsync(epreuve.Id, dto.IsCorrected, dto.SujetId, dto.SubjectId, dto.LevelId);
             if (linkError != null) return linkError;
-            var serieError = await SerieRules.CheckContentAsync(_context, dto.SerieId, dto.LevelId);
+            var serieError = await SerieRules.CheckContentAsync(_context, dto.SerieId, dto.LevelId, dto.SubjectId);
             if (serieError != null) return BadRequest(serieError);
 
             // Un sujet qui devient corrigé perd son propre corrigé (un corrigé ne se corrige pas).

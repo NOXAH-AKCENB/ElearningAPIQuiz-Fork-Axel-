@@ -23,3 +23,18 @@ namespace ElearningAPI.Models.School
         Guid? SerieId { get; }
     }
 }
+
+namespace ElearningAPI.Models.School
+{
+    /// <summary>
+    /// Matières d'une série (le programme de la série). Une série sans aucune matière déclarée n'est pas restreinte :
+    /// toutes les matières y sont permises, comme avant.
+    /// </summary>
+    public class SerieSubject
+    {
+        public Guid SerieId { get; set; }
+        public Serie Serie { get; set; } = default!;
+        public Guid SubjectId { get; set; }
+        public Subject Subject { get; set; } = default!;
+    }
+}

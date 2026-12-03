@@ -46,6 +46,7 @@ public class AppDbContext : DbContext
     public DbSet<ExamEvent> ExamEvents { get; set; }
     public DbSet<PushSubscription> PushSubscriptions { get; set; }
     public DbSet<AppSetting> AppSettings { get; set; }
+    public DbSet<SerieSubject> SerieSubjects { get; set; }
     public DbSet<Institution> Institutions { get; set; }
     public DbSet<InstitutionLevel> InstitutionLevels { get; set; }
     public DbSet<ContentView> ContentViews { get; set; }
@@ -142,6 +143,12 @@ public class AppDbContext : DbContext
             e.Property(s => s.Description).HasMaxLength(300);
             e.HasOne(s => s.Level).WithMany().HasForeignKey(s => s.LevelId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(s => new { s.LevelId, s.Name }).IsUnique();
+        });
+        modelBuilder.Entity<SerieSubject>(e =>
+        {
+            e.HasKey(x => new { x.SerieId, x.SubjectId });
+            e.HasOne(x => x.Serie).WithMany().HasForeignKey(x => x.SerieId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Subject).WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<Institution>(e =>
         {

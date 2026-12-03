@@ -90,6 +90,7 @@ namespace ElearningAPI.Controllers.Admin
             // Les chapitres (et leurs fiches) de cette matière partent avec elle.
             _db.Chapters.RemoveRange(await _db.Chapters.Where(c => c.SubjectId == id).ToListAsync());
             await ExamRules.RemovePartsOfQuizzesAsync(_db, _db.Quizzes.Where(q => q.SubjectId == id).Select(q => q.Id));
+            await _db.SerieSubjects.Where(x => x.SubjectId == id).ExecuteDeleteAsync();
             _db.Subjects.Remove(subject);
             await _db.SaveChangesAsync();
 
