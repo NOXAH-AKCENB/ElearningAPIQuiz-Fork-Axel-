@@ -41,6 +41,9 @@ public class Student
     public bool RemindersEnabled { get; set; } = true;
     public DateTime? LastReminderAt { get; set; }
 
+    // PHASE 6 : offre établissement (abonnement offert par l'école).
+    public Guid? InstitutionId { get; set; }
+
     // PHASE 4 : série de la classe (obligatoire si la classe en possède, vide sinon).
     public Guid? SerieId { get; set; }
 

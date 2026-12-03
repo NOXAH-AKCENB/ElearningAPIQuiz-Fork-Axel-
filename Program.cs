@@ -152,6 +152,7 @@ builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<AccessService>();
 builder.Services.AddScoped<SubscriptionService>();
 builder.Services.AddScoped<BadgeService>();
+builder.Services.AddScoped<InstitutionService>();
 builder.Services.AddScoped<PushService>();
 builder.Services.AddHostedService<ReminderService>();
 builder.Services.AddHttpClient<FapshiClient>();

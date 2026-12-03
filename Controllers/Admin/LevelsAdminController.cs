@@ -93,6 +93,9 @@ namespace ElearningAPI.Controllers.Admin
             // Séries : leurs contenus et leurs élèves sont détachés avant leur suppression avec la classe.
             await ExamRules.RemoveExamsOfLevelAsync(_db, id);
             await SeriesAdminController.DetachSeriesOfLevelAsync(_db, id);
+            // Offres établissement : la classe disparaît de leur périmètre et les abonnements offerts pour cette classe sont retirés.
+            await _db.InstitutionLevels.Where(l => l.LevelId == id).ExecuteDeleteAsync();
+            await _db.Subscriptions.Where(s => s.LevelId == id && s.InstitutionId != null).ExecuteDeleteAsync();
             _db.Levels.Remove(level);
             await _db.SaveChangesAsync();
 

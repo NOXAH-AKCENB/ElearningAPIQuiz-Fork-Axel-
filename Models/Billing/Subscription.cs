@@ -12,6 +12,7 @@ namespace ElearningAPI.Models.Billing
         public const string SourcePayment = "payment";
         public const string SourceReferral = "referral";
         public const string SourceAdmin = "admin";
+        public const string SourceInstitution = "institution";
 
         [Key]
         public Guid Id { get; set; } = Guid.NewGuid();
@@ -26,6 +27,8 @@ namespace ElearningAPI.Models.Billing
         [MaxLength(16)]
         public string Source { get; set; } = SourcePayment;
         public Guid? PaymentId { get; set; }
+        /// <summary>Établissement qui offre cet abonnement (source « institution »).</summary>
+        public Guid? InstitutionId { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 }

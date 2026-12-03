@@ -182,6 +182,12 @@ namespace ElearningAPI.Controllers
                 .Select(l => new LessonSummaryDto { Id = l.Id, Title = l.Title, Order = l.Order })
                 .ToListAsync();
 
+            if (viewer.Student != null)
+            {
+                _db.ContentViews.Add(new ElearningAPI.Models.Institutions.ContentView { Type = ElearningAPI.Models.Institutions.ContentView.TypeLesson, ItemId = id, UserId = viewer.Student.Id });
+                await _db.SaveChangesAsync();
+            }
+
             return Ok(new { lesson, siblings });
         }
 

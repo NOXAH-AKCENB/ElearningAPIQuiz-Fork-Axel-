@@ -1,6 +1,7 @@
 ﻿using ElearningAPI.Models;
 using ElearningAPI.Models.Billing;
 using ElearningAPI.Models.Engagement;
+using ElearningAPI.Models.Institutions;
 using ElearningAPI.Models.Epreuve;
 using ElearningAPI.Models.Exams;
 using ElearningAPI.Models.Quiz;
@@ -45,6 +46,9 @@ public class AppDbContext : DbContext
     public DbSet<ExamEvent> ExamEvents { get; set; }
     public DbSet<PushSubscription> PushSubscriptions { get; set; }
     public DbSet<AppSetting> AppSettings { get; set; }
+    public DbSet<Institution> Institutions { get; set; }
+    public DbSet<InstitutionLevel> InstitutionLevels { get; set; }
+    public DbSet<ContentView> ContentViews { get; set; }
     public DbSet<MockExam> MockExams { get; set; }
     public DbSet<MockExamPart> MockExamParts { get; set; }
     public DbSet<MockExamAttempt> MockExamAttempts { get; set; }
@@ -139,6 +143,25 @@ public class AppDbContext : DbContext
             e.HasOne(s => s.Level).WithMany().HasForeignKey(s => s.LevelId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(s => new { s.LevelId, s.Name }).IsUnique();
         });
+        modelBuilder.Entity<Institution>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(150);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.HasIndex(x => x.JoinCode).IsUnique();
+        });
+        modelBuilder.Entity<InstitutionLevel>(e =>
+        {
+            e.HasKey(x => new { x.InstitutionId, x.LevelId });
+            e.HasOne(x => x.Institution).WithMany(i => i.Levels).HasForeignKey(x => x.InstitutionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Level).WithMany().HasForeignKey(x => x.LevelId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ContentView>(e =>
+        {
+            e.Property(x => x.Type).HasMaxLength(16);
+            e.HasIndex(x => new { x.Type, x.ItemId });
+            e.HasIndex(x => x.ViewedAt);
+        });
+        modelBuilder.Entity<Student>().HasIndex(s => s.InstitutionId);
         modelBuilder.Entity<StudentBadge>(e =>
         {
             e.Property(x => x.Code).HasMaxLength(40);

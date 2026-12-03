@@ -194,6 +194,9 @@ namespace ElearningAPI.Migrations
                     b.Property<DateTime>("EndsAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("InstitutionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("LevelId")
                         .HasColumnType("TEXT");
 
@@ -615,6 +618,97 @@ namespace ElearningAPI.Migrations
                         .IsUnique();
 
                     b.ToTable("Favorites");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Institutions.ContentView", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ViewedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ViewedAt");
+
+                    b.HasIndex("Type", "ItemId");
+
+                    b.ToTable("ContentViews");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Institutions.Institution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EndsAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("JoinCode")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Seats")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JoinCode")
+                        .IsUnique();
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Institutions");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Institutions.InstitutionLevel", b =>
+                {
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LevelId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("InstitutionId", "LevelId");
+
+                    b.HasIndex("LevelId");
+
+                    b.ToTable("InstitutionLevels");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.PasswordResetOtp", b =>
@@ -1094,6 +1188,9 @@ namespace ElearningAPI.Migrations
                     b.Property<string>("Gender")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("InstitutionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("INTEGER");
 
@@ -1151,6 +1248,8 @@ namespace ElearningAPI.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("InstitutionId");
 
                     b.HasIndex("ReferralCode")
                         .IsUnique()
@@ -1363,6 +1462,25 @@ namespace ElearningAPI.Migrations
                     b.Navigation("Part");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.Institutions.InstitutionLevel", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.Institutions.Institution", "Institution")
+                        .WithMany("Levels")
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ElearningAPI.Models.School.Level", "Level")
+                        .WithMany()
+                        .HasForeignKey("LevelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Institution");
+
+                    b.Navigation("Level");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.Quiz.Answer", b =>
                 {
                     b.HasOne("ElearningAPI.Models.Quiz.Question", "Question")
@@ -1512,6 +1630,11 @@ namespace ElearningAPI.Migrations
             modelBuilder.Entity("ElearningAPI.Models.Exams.MockExamAttempt", b =>
                 {
                     b.Navigation("Results");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Institutions.Institution", b =>
+                {
+                    b.Navigation("Levels");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.Quiz.Question", b =>
