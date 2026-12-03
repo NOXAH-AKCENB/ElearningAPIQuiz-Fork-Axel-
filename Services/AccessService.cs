@@ -83,8 +83,12 @@ namespace ElearningAPI.Services
         public async Task<HashSet<Guid>> ActiveSubscriptionLevelsAsync(Guid userId)
         {
             var now = DateTime.UtcNow;
+            // Un abonnement offert par un établissement ne donne accès qu'à la classe de l'élève,
+            // même si l'établissement a souscrit pour plusieurs classes.
+            var ownLevel = await _db.Students.Where(x => x.Id == userId).Select(x => x.LevelId).FirstOrDefaultAsync();
             var levels = await _db.Subscriptions
-                .Where(s => s.UserId == userId && s.StartsAt <= now && s.EndsAt > now)
+                .Where(s => s.UserId == userId && s.StartsAt <= now && s.EndsAt > now
+                    && (s.Source != Subscription.SourceInstitution || s.LevelId == ownLevel))
                 .Select(s => s.LevelId)
                 .Distinct()
                 .ToListAsync();
@@ -291,7 +295,8 @@ namespace ElearningAPI.Services
 
             var now = DateTime.UtcNow;
             var subscriptions = await _db.Subscriptions
-                .Where(s => s.UserId == student.Id && s.EndsAt > now)
+                .Where(s => s.UserId == student.Id && s.EndsAt > now
+                    && (s.Source != Subscription.SourceInstitution || s.LevelId == student.LevelId))
                 .GroupBy(s => new { s.LevelId, s.Level.Name })
                 .Select(g => new { levelId = g.Key.LevelId, levelName = g.Key.Name, endsAt = g.Max(s => s.EndsAt) })
                 .ToListAsync();
