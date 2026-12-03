@@ -36,6 +36,11 @@ public class Student
     // PHASE 2 : filière (classe + série) choisie par l'élève = un niveau du catalogue.
     public Guid? LevelId { get; set; }
 
+    // PHASE 5 : préférences — classement (prénom + initiale) et rappels de révision.
+    public bool ShowInLeaderboard { get; set; } = true;
+    public bool RemindersEnabled { get; set; } = true;
+    public DateTime? LastReminderAt { get; set; }
+
     // PHASE 4 : série de la classe (obligatoire si la classe en possède, vide sinon).
     public Guid? SerieId { get; set; }
 

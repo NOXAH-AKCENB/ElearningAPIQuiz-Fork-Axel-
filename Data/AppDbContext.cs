@@ -1,5 +1,6 @@
 ﻿using ElearningAPI.Models;
 using ElearningAPI.Models.Billing;
+using ElearningAPI.Models.Engagement;
 using ElearningAPI.Models.Epreuve;
 using ElearningAPI.Models.Exams;
 using ElearningAPI.Models.Quiz;
@@ -40,6 +41,10 @@ public class AppDbContext : DbContext
     // NEW: Dynamic Levels & Subjects
     public DbSet<Level> Levels { get; set; }
     public DbSet<Serie> Series { get; set; }
+    public DbSet<StudentBadge> StudentBadges { get; set; }
+    public DbSet<ExamEvent> ExamEvents { get; set; }
+    public DbSet<PushSubscription> PushSubscriptions { get; set; }
+    public DbSet<AppSetting> AppSettings { get; set; }
     public DbSet<MockExam> MockExams { get; set; }
     public DbSet<MockExamPart> MockExamParts { get; set; }
     public DbSet<MockExamAttempt> MockExamAttempts { get; set; }
@@ -133,6 +138,30 @@ public class AppDbContext : DbContext
             e.Property(s => s.Description).HasMaxLength(300);
             e.HasOne(s => s.Level).WithMany().HasForeignKey(s => s.LevelId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(s => new { s.LevelId, s.Name }).IsUnique();
+        });
+        modelBuilder.Entity<StudentBadge>(e =>
+        {
+            e.Property(x => x.Code).HasMaxLength(40);
+            e.HasIndex(x => new { x.StudentId, x.Code }).IsUnique();
+        });
+        modelBuilder.Entity<ExamEvent>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(150);
+            e.HasOne(x => x.Level).WithMany().HasForeignKey(x => x.LevelId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.Date);
+        });
+        modelBuilder.Entity<PushSubscription>(e =>
+        {
+            e.Property(x => x.Endpoint).HasMaxLength(500);
+            e.Property(x => x.P256dh).HasMaxLength(200);
+            e.Property(x => x.Auth).HasMaxLength(100);
+            e.HasIndex(x => x.Endpoint).IsUnique();
+            e.HasIndex(x => x.UserId);
+        });
+        modelBuilder.Entity<AppSetting>(e =>
+        {
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(80);
         });
         // Examens blancs : Restrict sur niveau/série/quiz (pas de cascade multiple sous SQL Server) ;
         // les contrôleurs de suppression retirent les examens au préalable.

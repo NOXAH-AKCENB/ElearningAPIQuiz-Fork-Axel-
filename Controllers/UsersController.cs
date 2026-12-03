@@ -134,6 +134,8 @@ namespace ElearningAPI.Controllers
             _context.Favorites.RemoveRange(_context.Favorites.Where(f => f.UserId == id));
             _context.EpreuveViews.RemoveRange(_context.EpreuveViews.Where(v => v.UserId == id));
             await _context.MockExamAttempts.Where(a => a.StudentId == id).ExecuteDeleteAsync();
+            await _context.StudentBadges.Where(b => b.StudentId == id).ExecuteDeleteAsync();
+            await _context.PushSubscriptions.Where(p => p.UserId == id).ExecuteDeleteAsync();
 
             if (student != null) _context.Students.Remove(student);
             if (admin != null) _context.Admins.Remove(admin);

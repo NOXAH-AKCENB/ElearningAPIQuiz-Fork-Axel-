@@ -15,8 +15,11 @@ namespace ElearningAPI.Controllers
         private readonly AppDbContext _db;
         private readonly AccessService _access;
 
-        public ExamsController(AppDbContext db, AccessService access)
+        private readonly BadgeService _badges;
+
+        public ExamsController(AppDbContext db, AccessService access, BadgeService badges)
         {
+            _badges = badges;
             _db = db;
             _access = access;
         }
@@ -181,6 +184,7 @@ namespace ElearningAPI.Controllers
                 await ExamAttempts.FinalizeAsync(_db, attempt);
                 await _db.SaveChangesAsync();
             }
+            await _badges.EvaluateAsync(studentId); // débloque « Candidat » / « Admis ! » (visibles dans la page Badges)
             return Ok(await AttemptViewAsync(attempt));
         }
 

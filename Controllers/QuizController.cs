@@ -19,8 +19,11 @@ namespace ElearningAPI.Controllers
         private readonly IConfiguration _config;
         private readonly AccessService _access;
 
-        public QuizController(AppDbContext db, IConfiguration config, AccessService access)
+        private readonly BadgeService _badges;
+
+        public QuizController(AppDbContext db, IConfiguration config, AccessService access, BadgeService badges)
         {
+            _badges = badges;
             _db = db;
             _config = config;
             _access = access;
@@ -252,6 +255,7 @@ namespace ElearningAPI.Controllers
 
             Guid? scoreId = null;
             float? examScore20 = null;
+            List<object> newBadges = new();
 
             if (isStudent)
             {
@@ -290,11 +294,13 @@ namespace ElearningAPI.Controllers
                     examScore20 = await ExamAttempts.RecordAsync(_db, userId!.Value, dto.ExamAttemptId.Value, quiz.Id, score.Id, scoreValue);
                     if (examScore20 != null) await _db.SaveChangesAsync();
                 }
+                newBadges = (await _badges.EvaluateAsync(userId!.Value)).Select(b => (object)new { b.Code, b.Title, b.Description, b.Icon }).ToList();
             }
 
             return Ok(new
             {
                 examScore20,
+                newBadges,
                 correctAnswers = correct,
                 wrongAnswers = wrong,
                 score = scoreValue,

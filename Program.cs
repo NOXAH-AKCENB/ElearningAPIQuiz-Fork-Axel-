@@ -151,6 +151,9 @@ builder.Services.AddScoped<IEmailService, EmailService>();
 // PHASE 2 : règles d'accès (freemium par filière), abonnements, paiements Fapshi, parrainage
 builder.Services.AddScoped<AccessService>();
 builder.Services.AddScoped<SubscriptionService>();
+builder.Services.AddScoped<BadgeService>();
+builder.Services.AddScoped<PushService>();
+builder.Services.AddHostedService<ReminderService>();
 builder.Services.AddHttpClient<FapshiClient>();
 
 var app = builder.Build();

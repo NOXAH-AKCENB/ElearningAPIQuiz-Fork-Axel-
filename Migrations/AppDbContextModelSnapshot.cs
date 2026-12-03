@@ -284,6 +284,109 @@ namespace ElearningAPI.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.Engagement.AppSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("AppSettings");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Engagement.ExamEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LevelId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Date");
+
+                    b.HasIndex("LevelId");
+
+                    b.ToTable("ExamEvents");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Engagement.PushSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Endpoint")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("PushSubscriptions");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Engagement.StudentBadge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UnlockedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("StudentBadges");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.Epreuve.Epreuve", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1003,6 +1106,9 @@ namespace ElearningAPI.Migrations
                     b.Property<DateTime?>("LastConnectedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("LastReminderAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("LevelId")
                         .HasColumnType("TEXT");
 
@@ -1027,6 +1133,9 @@ namespace ElearningAPI.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("RemindersEnabled")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1037,6 +1146,9 @@ namespace ElearningAPI.Migrations
 
                     b.Property<Guid?>("SerieId")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("ShowInLeaderboard")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
@@ -1126,6 +1238,16 @@ namespace ElearningAPI.Migrations
                         .HasForeignKey("LevelId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Level");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Engagement.ExamEvent", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.School.Level", "Level")
+                        .WithMany()
+                        .HasForeignKey("LevelId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("Level");
                 });
