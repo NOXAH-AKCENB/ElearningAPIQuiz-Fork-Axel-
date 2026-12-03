@@ -83,6 +83,8 @@ namespace ElearningAPI.Controllers
                     serieId = student.SerieId,
                     serieName = student.SerieId == null ? null
                         : await _db.Series.Where(x => x.Id == student.SerieId).Select(x => x.Name).FirstOrDefaultAsync(),
+                    classChangeAllowed = student.LevelId == null || SchoolYear.ChangeWindowOpen(HttpContext.RequestServices.GetRequiredService<IConfiguration>()),
+                    classChangeWindow = SchoolYear.WindowLabel(HttpContext.RequestServices.GetRequiredService<IConfiguration>()),
                     // Une classe qui a des séries impose d'en choisir une (bandeau « Choisis ta série »).
                     serieRequired = student.LevelId != null && student.SerieId == null
                         && await _db.Series.AnyAsync(x => x.LevelId == student.LevelId)
@@ -130,6 +132,14 @@ namespace ElearningAPI.Controllers
             var level = await _db.Levels.FindAsync(dto.LevelId);
             if (level == null)
                 return BadRequest("Filière inconnue.");
+
+            // Pas de changement de classe en cours d'année scolaire. Premier choix, ou choix de la série de
+            // sa propre classe : toujours permis.
+            var cfg = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+            var completesSerie = student.LevelId == level.Id && student.SerieId == null;
+            var changes = student.LevelId != null && !completesSerie && (student.LevelId != level.Id || student.SerieId != dto.SerieId);
+            if (changes && !SchoolYear.ChangeWindowOpen(cfg))
+                return BadRequest($"Le changement de classe n'est possible qu'entre deux années scolaires (du {SchoolYear.WindowLabel(cfg).Replace(" – ", " au ")}).");
 
             var (serie, serieError) = await SerieRules.ResolveForStudentAsync(_db, level.Id, dto.SerieId);
             if (serieError != null)
@@ -228,6 +238,8 @@ namespace ElearningAPI.Controllers
                     serieId = student.SerieId,
                     serieName = student.SerieId == null ? null
                         : await _db.Series.Where(x => x.Id == student.SerieId).Select(x => x.Name).FirstOrDefaultAsync(),
+                    classChangeAllowed = student.LevelId == null || SchoolYear.ChangeWindowOpen(HttpContext.RequestServices.GetRequiredService<IConfiguration>()),
+                    classChangeWindow = SchoolYear.WindowLabel(HttpContext.RequestServices.GetRequiredService<IConfiguration>()),
                     // Une classe qui a des séries impose d'en choisir une (bandeau « Choisis ta série »).
                     serieRequired = student.LevelId != null && student.SerieId == null
                         && await _db.Series.AnyAsync(x => x.LevelId == student.LevelId)
