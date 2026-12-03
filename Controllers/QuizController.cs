@@ -203,6 +203,7 @@ namespace ElearningAPI.Controllers
                     QuizId = question.QuizId,
                     IsCorrect = correct,
                     Answer = Truncate(dto.Answer),
+                    Seconds = ClampSeconds(dto.Seconds),
                     Source = QuestionAttempt.SourcePractice,
                 });
                 await _db.SaveChangesAsync();
@@ -266,6 +267,7 @@ namespace ElearningAPI.Controllers
                     QuizId = quiz.Id,
                     Value = scoreValue,
                     TimeUsedMinutes = dto.TimeUsedMinutes,
+                    TimeUsedSeconds = dto.TimeUsedSeconds is >= 0 ? Math.Min(dto.TimeUsedSeconds.Value, 6 * 3600) : null,
                     AnswersJson = System.Text.Json.JsonSerializer.Serialize(dto.Answers)
                 };
 
@@ -282,6 +284,7 @@ namespace ElearningAPI.Controllers
                             QuizId = quiz.Id,
                             IsCorrect = c.IsCorrect,
                             Answer = Truncate(c.UserAnswer),
+                            Seconds = c.Seconds,
                             Source = QuestionAttempt.SourceQuiz,
                         });
                     }
@@ -302,6 +305,7 @@ namespace ElearningAPI.Controllers
             {
                 examScore20,
                 grade = ExamRules.GradeFor(quiz.Level, scoreValue),
+                timeUsedSeconds = dto.TimeUsedSeconds,
                 newBadges,
                 correctAnswers = correct,
                 wrongAnswers = wrong,
@@ -314,6 +318,9 @@ namespace ElearningAPI.Controllers
 
         private Guid? CurrentStudentId() =>
             User.Identity?.IsAuthenticated == true && User.IsInRole("Student") ? User.GetUserId() : null;
+
+        /// <summary>Temps plafonné à 10 min par question (onglet oublié ouvert) ; négatif ignoré.</summary>
+        internal static int? ClampSeconds(int? s) => s == null || s < 0 ? null : Math.Min(s.Value, 600);
 
         private static string? Truncate(string? s) => s == null ? null : s.Length <= 2000 ? s : s[..2000];
 
@@ -330,7 +337,7 @@ namespace ElearningAPI.Controllers
 
             var attempts = await _db.QuestionAttempts.AsNoTracking()
                 .Where(a => a.StudentId == studentId)
-                .Select(a => new { a.QuestionId, a.IsCorrect, a.Answer, a.AnsweredAt })
+                .Select(a => new { a.QuestionId, a.IsCorrect, a.Answer, a.AnsweredAt, a.Seconds })
                 .ToListAsync();
             var latest = attempts
                 .GroupBy(a => a.QuestionId)
@@ -369,6 +376,10 @@ namespace ElearningAPI.Controllers
                     lastAnswer = latest[q.Id].Last.Answer,
                     lastAnsweredAt = latest[q.Id].Last.AnsweredAt,
                     misses = latest[q.Id].Misses,
+                    lastSeconds = latest[q.Id].Last.Seconds,
+                    // « hasty » : ratée en quelques secondes (étourderie / réponse au hasard) ;
+                    // « hard » : ratée après un long temps de réflexion (notion à apprendre).
+                    diagnosis = latest[q.Id].Last.Seconds is int sec ? (sec <= 5 ? "hasty" : sec >= 60 ? "hard" : null) : null,
                 })
                 .OrderByDescending(x => x.lastAnsweredAt)
                 .ToList();
@@ -385,6 +396,9 @@ namespace ElearningAPI.Controllers
             var byQuestion = answers
                 .GroupBy(a => a.QuestionId)
                 .ToDictionary(g => g.Key, g => g.Last().Answer);
+            var secondsByQuestion = answers
+                .GroupBy(a => a.QuestionId)
+                .ToDictionary(g => g.Key, g => ClampSeconds(g.Last().Seconds));
 
             return questions.Select(q =>
             {
@@ -402,7 +416,8 @@ namespace ElearningAPI.Controllers
                     CorrectAnswer = q.CorrectAnswer,
                     UserAnswer = userAnswer,
                     IsCorrect = isCorrect,
-                    Explanation = q.Explanation
+                    Explanation = q.Explanation,
+                    Seconds = secondsByQuestion.GetValueOrDefault(q.Id)
                 };
             }).ToList();
         }

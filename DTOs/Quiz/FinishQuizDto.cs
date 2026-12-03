@@ -4,6 +4,8 @@
     {
         public Guid QuizId { get; set; }
         public int TimeUsedMinutes { get; set; }
+        /// <summary>Temps d'écran global du quiz, en secondes (onglet actif).</summary>
+        public int? TimeUsedSeconds { get; set; }
         public List<FinishQuizAnswerDto> Answers { get; set; } = new();
         /// <summary>« entrainement » : les réponses ont déjà été enregistrées une à une (pas de doublon).</summary>
         public string? Mode { get; set; }
@@ -15,5 +17,7 @@
     {
         public Guid QuestionId { get; set; }
         public string Answer { get; set; } = default!;
+        /// <summary>Temps passé sur la question, en secondes (onglet actif, cumulé si l'élève y revient).</summary>
+        public int? Seconds { get; set; }
     }
 }

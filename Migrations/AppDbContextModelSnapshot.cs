@@ -838,6 +838,9 @@ namespace ElearningAPI.Migrations
                     b.Property<Guid>("QuizId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Seconds")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1124,6 +1127,9 @@ namespace ElearningAPI.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("TimeUsedMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TimeUsedSeconds")
                         .HasColumnType("INTEGER");
 
                     b.Property<float>("Value")

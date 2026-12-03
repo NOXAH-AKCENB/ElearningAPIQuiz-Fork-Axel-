@@ -57,5 +57,7 @@ namespace ElearningAPI.Controllers
         public string? UserAnswer { get; set; }
         public bool IsCorrect { get; set; }
         public string? Explanation { get; set; }
+        /// <summary>Temps passé sur la question (secondes), si mesuré.</summary>
+        public int? Seconds { get; set; }
     }
 }

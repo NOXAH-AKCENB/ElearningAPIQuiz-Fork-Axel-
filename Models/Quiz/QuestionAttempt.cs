@@ -15,6 +15,8 @@ namespace ElearningAPI.Models.Quiz
         public Guid QuizId { get; set; }
         public bool IsCorrect { get; set; }
         public string? Answer { get; set; }
+        /// <summary>Temps passé sur la question (secondes), null si inconnu.</summary>
+        public int? Seconds { get; set; }
         public string Source { get; set; } = SourceQuiz;
         public DateTime AnsweredAt { get; set; } = DateTime.UtcNow;
     }

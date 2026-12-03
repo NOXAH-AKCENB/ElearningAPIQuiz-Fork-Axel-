@@ -9,6 +9,8 @@ namespace ElearningAPI.Models.Score
         public float Value { get; set; }
         public DateTime TakenAt { get; set; } = DateTime.UtcNow;
         public int TimeUsedMinutes { get; set; }
+        /// <summary>Temps d'écran global en secondes (null pour les anciens résultats).</summary>
+        public int? TimeUsedSeconds { get; set; }
         public string AnswersJson { get; set; } = "{}";
 
         // Relations
