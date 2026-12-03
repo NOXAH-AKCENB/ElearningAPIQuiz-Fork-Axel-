@@ -107,7 +107,7 @@ namespace ElearningAPI.Controllers
         [HttpGet("subjects")]
         public async Task<IActionResult> GetSubjects()
         {
-            var subjects = await _db.Subjects
+            var subjects = await (await _access.VisibleSubjectsAsync(await _access.GetViewerAsync(HttpContext)))
                 .OrderBy(s => s.Name.ToLower())
                 .Select(s => new {
                     s.Id,

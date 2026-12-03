@@ -95,6 +95,36 @@ namespace ElearningAPI.Services
             return levels.ToHashSet();
         }
 
+        /// <summary>
+        /// Matières visibles : celles du sous-système (francophone / anglophone) de l'élève — ou de <paramref name="system"/>
+        /// pour un invité — puis, si sa série déclare ses matières, celles-là seulement. Une matière « commune »
+        /// (System = "") dont tout le contenu appartient à l'autre sous-système est masquée : cela couvre les
+        /// matières créées sans sous-système.
+        /// </summary>
+        public async Task<IQueryable<Subject>> VisibleSubjectsAsync(Viewer viewer, string? system = null)
+        {
+            if (viewer.Student?.LevelId != null)
+                system = await _db.Levels.Where(l => l.Id == viewer.Student.LevelId).Select(l => l.System).FirstOrDefaultAsync();
+            var query = _db.Subjects.AsQueryable();
+            if (system == Level.SystemFr || system == Level.SystemEn)
+            {
+                var other = system == Level.SystemFr ? Level.SystemEn : Level.SystemFr;
+                var own = system;
+                query = query.Where(s => s.System == own || (s.System == "" && !(
+                    (_db.Chapters.Any(c => c.SubjectId == s.Id && _db.Levels.Any(l => l.Id == c.LevelId && l.System == other))
+                     || _db.Quizzes.Any(c => c.SubjectId == s.Id && _db.Levels.Any(l => l.Id == c.LevelId && l.System == other))
+                     || _db.Epreuves.Any(c => c.SubjectId == s.Id && _db.Levels.Any(l => l.Id == c.LevelId && l.System == other)))
+                    && !(_db.Chapters.Any(c => c.SubjectId == s.Id && _db.Levels.Any(l => l.Id == c.LevelId && l.System == own))
+                     || _db.Quizzes.Any(c => c.SubjectId == s.Id && _db.Levels.Any(l => l.Id == c.LevelId && l.System == own))
+                     || _db.Epreuves.Any(c => c.SubjectId == s.Id && _db.Levels.Any(l => l.Id == c.LevelId && l.System == own)))
+                )));
+            }
+            var serieId = viewer.SerieId;
+            if (serieId != null && await _db.SerieSubjects.AnyAsync(x => x.SerieId == serieId))
+                query = query.Where(s => _db.SerieSubjects.Any(x => x.SerieId == serieId && x.SubjectId == s.Id));
+            return query;
+        }
+
         /// <summary>Niveaux visibles dans le catalogue (null = tous).</summary>
         public HashSet<Guid>? VisibleLevels(Viewer viewer)
         {

@@ -1,4 +1,4 @@
-using ElearningAPI.Models.School;
+﻿using ElearningAPI.Models.School;
 using Microsoft.EntityFrameworkCore;
 
 namespace ElearningAPI.Helpers
@@ -8,6 +8,14 @@ namespace ElearningAPI.Helpers
         /// <summary>Série d'un contenu (quiz, épreuve, chapitre) : facultative, mais de la bonne classe.</summary>
         public static async Task<string?> CheckContentAsync(AppDbContext db, Guid? serieId, Guid levelId, Guid? subjectId = null)
         {
+            if (subjectId != null)
+            {
+                // Une matière propre à un sous-système (fr / en) ne peut pas être rattachée à une classe de l'autre.
+                var subject = await db.Subjects.AsNoTracking().Where(s => s.Id == subjectId).Select(s => new { s.Name, s.System }).FirstOrDefaultAsync();
+                var levelSystem = await db.Levels.AsNoTracking().Where(l => l.Id == levelId).Select(l => l.System).FirstOrDefaultAsync();
+                if (subject != null && subject.System != "" && levelSystem != null && subject.System != levelSystem)
+                    return $"La matière « {subject.Name} » appartient au sous-système {(subject.System == Level.SystemEn ? "anglophone" : "francophone")}, pas à celui de cette classe.";
+            }
             if (serieId == null) return null;
             var serie = await db.Series.AsNoTracking().FirstOrDefaultAsync(s => s.Id == serieId);
             if (serie == null) return "Série introuvable.";
