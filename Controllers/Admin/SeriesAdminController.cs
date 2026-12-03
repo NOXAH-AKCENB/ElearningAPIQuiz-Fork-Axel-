@@ -125,6 +125,7 @@ namespace ElearningAPI.Controllers.Admin
             await db.Quizzes.Where(x => x.SerieId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.SerieId, (Guid?)null));
             await db.Epreuves.Where(x => x.SerieId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.SerieId, (Guid?)null));
             await db.Chapters.Where(x => x.SerieId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.SerieId, (Guid?)null));
+            await db.MockExams.Where(x => x.SerieId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.SerieId, (Guid?)null));
             await db.Students.Where(x => x.SerieId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.SerieId, (Guid?)null));
         }
 

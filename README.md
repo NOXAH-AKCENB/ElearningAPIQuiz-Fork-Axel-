@@ -114,3 +114,26 @@ Une classe (niveau) peut avoir plusieurs **séries** : `A4`, `C`, `D`… (modèl
   Supprimer une série rend ses contenus communs et remet ses élèves « sans série ».
 - **Imports** : `quiz/import` et `chapters/import` acceptent `serie` (nom d'une série existante de la classe).
   Un chapitre est unique par (classe, matière, série, nom).
+
+## Examens blancs (phase 4)
+
+Un **examen blanc** (`MockExam`) est rattaché à une classe (et facultativement à une série) et type `BEPC`, `Probatoire`,
+`Baccalauréat` ou `Autre`. Il se compose d'**une épreuve par matière** : chaque épreuve est un quiz existant de la classe,
+avec son **coefficient**. L'élève compose matière par matière (chrono du quiz) ; chaque matière est notée **sur 20**
+(`pourcentage / 5`) et la **moyenne générale** est la moyenne pondérée `Σ(note × coef) / Σ coef`. Une matière non composée
+compte 0 ; l'élève est « admis » si la moyenne atteint la barre de l'examen (`PassMark`, 10 par défaut), avec mention
+(Passable ≥ 10, Assez bien ≥ 12, Bien ≥ 14, Très bien ≥ 16).
+
+| Route | Rôle |
+|---|---|
+| `GET /api/exams?levelId=` | Examens visibles (classe/série de l'élève), avec la meilleure moyenne de l'élève |
+| `GET /api/exams/{id}` | Épreuves, coefficients, durée totale, compositions de l'élève |
+| `POST /api/exams/{id}/start` | Ouvre une composition (reprend celle en cours) |
+| `POST /api/Quiz/finish` + `examAttemptId` | Rattache la note de la matière à la composition (mode examen uniquement) |
+| `GET /api/exams/attempts/{id}` · `POST …/finish` | Résultat (moyenne provisoire puis définitive) · rendre la copie |
+| `GET/POST/PUT/DELETE /api/admin/exams…` | CRUD admin ; `POST /api/admin/exams/import` (idempotent, quiz par titre) |
+
+Règles : un quiz n'apparaît qu'une fois et une seule épreuve par matière ; les quiz doivent être de la classe de l'examen
+(et de la série ou communs). Une fois des compositions enregistrées, seuls les coefficients peuvent changer. Les quiz
+d'un examen suivent les règles d'accès habituelles (pack découverte : chaque épreuve consomme un quiz gratuit).
+Supprimer un quiz le retire des examens ; supprimer un examen supprime ses compositions (pas les scores des quiz).

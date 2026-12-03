@@ -1,4 +1,5 @@
 ﻿using ElearningAPI.DTOs.School;
+using ElearningAPI.Helpers;
 using ElearningAPI.Models;
 using ElearningAPI.Models.School;
 using Microsoft.AspNetCore.Authorization;
@@ -90,6 +91,7 @@ namespace ElearningAPI.Controllers.Admin
             // Les chapitres (et leurs fiches) de ce niveau partent avec lui.
             _db.Chapters.RemoveRange(await _db.Chapters.Where(c => c.LevelId == id).ToListAsync());
             // Séries : leurs contenus et leurs élèves sont détachés avant leur suppression avec la classe.
+            await ExamRules.RemoveExamsOfLevelAsync(_db, id);
             await SeriesAdminController.DetachSeriesOfLevelAsync(_db, id);
             _db.Levels.Remove(level);
             await _db.SaveChangesAsync();

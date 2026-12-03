@@ -354,6 +354,138 @@ namespace ElearningAPI.Migrations
                     b.ToTable("EpreuveViews");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExam", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ExamType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("LevelId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<float>("PassMark")
+                        .HasColumnType("REAL");
+
+                    b.Property<Guid?>("SerieId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SerieId");
+
+                    b.HasIndex("LevelId", "SerieId", "Title")
+                        .IsUnique();
+
+                    b.ToTable("MockExams");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExamAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<float?>("Average20")
+                        .HasColumnType("REAL");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MockExamId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MockExamId");
+
+                    b.HasIndex("StudentId", "MockExamId", "StartedAt");
+
+                    b.ToTable("MockExamAttempts");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExamPart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<float>("Coefficient")
+                        .HasColumnType("REAL");
+
+                    b.Property<Guid>("MockExamId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("QuizId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuizId");
+
+                    b.HasIndex("MockExamId", "QuizId")
+                        .IsUnique();
+
+                    b.ToTable("MockExamParts");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExamPartResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<float>("Score20")
+                        .HasColumnType("REAL");
+
+                    b.Property<Guid>("ScoreId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PartId");
+
+                    b.HasIndex("AttemptId", "PartId")
+                        .IsUnique();
+
+                    b.ToTable("MockExamPartResults");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.Favorite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1042,6 +1174,73 @@ namespace ElearningAPI.Migrations
                     b.Navigation("Epreuve");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExam", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.School.Level", "Level")
+                        .WithMany()
+                        .HasForeignKey("LevelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ElearningAPI.Models.School.Serie", "Serie")
+                        .WithMany()
+                        .HasForeignKey("SerieId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Level");
+
+                    b.Navigation("Serie");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExamAttempt", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.Exams.MockExam", "MockExam")
+                        .WithMany()
+                        .HasForeignKey("MockExamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("MockExam");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExamPart", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.Exams.MockExam", "MockExam")
+                        .WithMany("Parts")
+                        .HasForeignKey("MockExamId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ElearningAPI.Models.Quiz.Quizzes", "Quiz")
+                        .WithMany()
+                        .HasForeignKey("QuizId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("MockExam");
+
+                    b.Navigation("Quiz");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExamPartResult", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.Exams.MockExamAttempt", "Attempt")
+                        .WithMany("Results")
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ElearningAPI.Models.Exams.MockExamPart", "Part")
+                        .WithMany()
+                        .HasForeignKey("PartId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Attempt");
+
+                    b.Navigation("Part");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.Quiz.Answer", b =>
                 {
                     b.HasOne("ElearningAPI.Models.Quiz.Question", "Question")
@@ -1181,6 +1380,16 @@ namespace ElearningAPI.Migrations
                         .WithMany()
                         .HasForeignKey("SerieId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExam", b =>
+                {
+                    b.Navigation("Parts");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Exams.MockExamAttempt", b =>
+                {
+                    b.Navigation("Results");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.Quiz.Question", b =>

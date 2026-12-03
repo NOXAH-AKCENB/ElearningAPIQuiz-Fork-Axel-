@@ -232,6 +232,8 @@ namespace ElearningAPI.Controllers.Admin
             if (quiz == null)
                 return NotFound("Quiz not found");
 
+            // Un quiz retiré disparaît aussi des examens blancs qui l'utilisaient.
+            await ExamRules.RemovePartsOfQuizzesAsync(_db, _db.Quizzes.Where(q => q.Id == quizId).Select(q => q.Id));
             _db.Questions.RemoveRange(quiz.Questions);
             _db.Quizzes.Remove(quiz);
 

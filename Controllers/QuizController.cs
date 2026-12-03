@@ -251,6 +251,7 @@ namespace ElearningAPI.Controllers
             var isStudent = isAuthenticated && User.IsInRole("Student");
 
             Guid? scoreId = null;
+            float? examScore20 = null;
 
             if (isStudent)
             {
@@ -282,10 +283,18 @@ namespace ElearningAPI.Controllers
                 }
                 await _db.SaveChangesAsync();
                 scoreId = score.Id;
+
+                // Examen blanc : la note de la matière entre dans la moyenne pondérée.
+                if (dto.ExamAttemptId.HasValue && !string.Equals(dto.Mode, "entrainement", StringComparison.OrdinalIgnoreCase))
+                {
+                    examScore20 = await ExamAttempts.RecordAsync(_db, userId!.Value, dto.ExamAttemptId.Value, quiz.Id, score.Id, scoreValue);
+                    if (examScore20 != null) await _db.SaveChangesAsync();
+                }
             }
 
             return Ok(new
             {
+                examScore20,
                 correctAnswers = correct,
                 wrongAnswers = wrong,
                 score = scoreValue,

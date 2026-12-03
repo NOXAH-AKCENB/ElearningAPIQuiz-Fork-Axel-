@@ -7,6 +7,8 @@
         public List<FinishQuizAnswerDto> Answers { get; set; } = new();
         /// <summary>« entrainement » : les réponses ont déjà été enregistrées une à une (pas de doublon).</summary>
         public string? Mode { get; set; }
+        /// <summary>Composition d'examen blanc à laquelle rattacher ce quiz (mode examen uniquement).</summary>
+        public Guid? ExamAttemptId { get; set; }
     }
 
     public class FinishQuizAnswerDto

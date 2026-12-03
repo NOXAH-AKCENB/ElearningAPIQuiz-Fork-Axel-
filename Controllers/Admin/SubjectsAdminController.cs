@@ -1,4 +1,5 @@
 ﻿using ElearningAPI.DTOs.School;
+using ElearningAPI.Helpers;
 using ElearningAPI.Models;
 using ElearningAPI.Models.School;
 using Microsoft.AspNetCore.Authorization;
@@ -88,6 +89,7 @@ namespace ElearningAPI.Controllers.Admin
 
             // Les chapitres (et leurs fiches) de cette matière partent avec elle.
             _db.Chapters.RemoveRange(await _db.Chapters.Where(c => c.SubjectId == id).ToListAsync());
+            await ExamRules.RemovePartsOfQuizzesAsync(_db, _db.Quizzes.Where(q => q.SubjectId == id).Select(q => q.Id));
             _db.Subjects.Remove(subject);
             await _db.SaveChangesAsync();
 

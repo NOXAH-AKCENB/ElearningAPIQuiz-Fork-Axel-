@@ -1,6 +1,7 @@
 ﻿using ElearningAPI.Models;
 using ElearningAPI.Models.Billing;
 using ElearningAPI.Models.Epreuve;
+using ElearningAPI.Models.Exams;
 using ElearningAPI.Models.Quiz;
 using ElearningAPI.Models.School;
 using ElearningAPI.Models.Score;
@@ -39,6 +40,10 @@ public class AppDbContext : DbContext
     // NEW: Dynamic Levels & Subjects
     public DbSet<Level> Levels { get; set; }
     public DbSet<Serie> Series { get; set; }
+    public DbSet<MockExam> MockExams { get; set; }
+    public DbSet<MockExamPart> MockExamParts { get; set; }
+    public DbSet<MockExamAttempt> MockExamAttempts { get; set; }
+    public DbSet<MockExamPartResult> MockExamPartResults { get; set; }
     public DbSet<Subject> Subjects { get; set; }
 
     // NEW: Guest Epreuve Attempts
@@ -128,6 +133,33 @@ public class AppDbContext : DbContext
             e.Property(s => s.Description).HasMaxLength(300);
             e.HasOne(s => s.Level).WithMany().HasForeignKey(s => s.LevelId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(s => new { s.LevelId, s.Name }).IsUnique();
+        });
+        // Examens blancs : Restrict sur niveau/série/quiz (pas de cascade multiple sous SQL Server) ;
+        // les contrôleurs de suppression retirent les examens au préalable.
+        modelBuilder.Entity<MockExam>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(150);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.HasOne(x => x.Level).WithMany().HasForeignKey(x => x.LevelId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Serie).WithMany().HasForeignKey(x => x.SerieId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.LevelId, x.SerieId, x.Title }).IsUnique();
+        });
+        modelBuilder.Entity<MockExamPart>(e =>
+        {
+            e.HasOne(x => x.MockExam).WithMany(x => x.Parts).HasForeignKey(x => x.MockExamId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Quiz).WithMany().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.MockExamId, x.QuizId }).IsUnique();
+        });
+        modelBuilder.Entity<MockExamAttempt>(e =>
+        {
+            e.HasOne(x => x.MockExam).WithMany().HasForeignKey(x => x.MockExamId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.StudentId, x.MockExamId, x.StartedAt });
+        });
+        modelBuilder.Entity<MockExamPartResult>(e =>
+        {
+            e.HasOne(x => x.Attempt).WithMany(x => x.Results).HasForeignKey(x => x.AttemptId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Part).WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.AttemptId, x.PartId }).IsUnique();
         });
         modelBuilder.Entity<Quizzes>().HasOne(q => q.Serie).WithMany().HasForeignKey(q => q.SerieId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Epreuve>().HasOne(x => x.Serie).WithMany().HasForeignKey(x => x.SerieId).OnDelete(DeleteBehavior.Restrict);
