@@ -465,6 +465,43 @@ namespace ElearningAPI.Migrations
                     b.ToTable("Questions");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.Quiz.QuestionAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Answer")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AnsweredAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("QuizId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId", "QuestionId", "AnsweredAt");
+
+                    b.ToTable("QuestionAttempts");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.Quiz.Quizzes", b =>
                 {
                     b.Property<Guid>("Id")

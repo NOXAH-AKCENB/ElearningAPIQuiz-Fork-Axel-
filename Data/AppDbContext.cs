@@ -1,4 +1,4 @@
-using ElearningAPI.Models;
+﻿using ElearningAPI.Models;
 using ElearningAPI.Models.Billing;
 using ElearningAPI.Models.Epreuve;
 using ElearningAPI.Models.Quiz;
@@ -53,6 +53,7 @@ public class AppDbContext : DbContext
     public DbSet<Subscription> Subscriptions { get; set; }
     public DbSet<Payment> Payments { get; set; }
     public DbSet<ReferralReward> ReferralRewards { get; set; }
+    public DbSet<QuestionAttempt> QuestionAttempts { get; set; }
 
 
 
@@ -93,6 +94,13 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<ResourceAccess>()
             .HasIndex(a => new { a.UserId, a.ItemType, a.ItemId })
             .IsUnique();
+
+        modelBuilder.Entity<QuestionAttempt>(e =>
+        {
+            e.HasIndex(a => new { a.StudentId, a.QuestionId, a.AnsweredAt });
+            e.Property(a => a.Source).HasMaxLength(16);
+            e.Property(a => a.Answer).HasMaxLength(2000);
+        });
 
         modelBuilder.Entity<Subscription>()
             .HasIndex(s => new { s.UserId, s.LevelId, s.EndsAt });

@@ -1,4 +1,4 @@
-using ElearningAPI.Helpers;
+﻿using ElearningAPI.Helpers;
 using ElearningAPI.DTOs.Quiz;
 using ElearningAPI.Models;
 using ElearningAPI.Models.Quiz;
@@ -179,10 +179,27 @@ namespace ElearningAPI.Controllers
 
             bool correct = AnswerMatcher.Matches(question.CorrectAnswer, dto.Answer);
 
+            // Élève connecté : la réponse compte pour « mes erreurs ».
+            var studentId = CurrentStudentId();
+            if (studentId != null)
+            {
+                _db.QuestionAttempts.Add(new QuestionAttempt
+                {
+                    StudentId = studentId.Value,
+                    QuestionId = question.Id,
+                    QuizId = question.QuizId,
+                    IsCorrect = correct,
+                    Answer = Truncate(dto.Answer),
+                    Source = QuestionAttempt.SourcePractice,
+                });
+                await _db.SaveChangesAsync();
+            }
+
             return Ok(new AnswerFeedbackDto
             {
                 Correct = correct,
-                Explanation = question.Explanation
+                Explanation = question.Explanation,
+                CorrectAnswer = question.CorrectAnswer
             });
         }
 
@@ -237,6 +254,22 @@ namespace ElearningAPI.Controllers
                 };
 
                 _db.Scores.Add(score);
+                // Réponses question par question (déjà enregistrées une à une en mode entraînement).
+                if (!string.Equals(dto.Mode, "entrainement", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var c in corrections)
+                    {
+                        _db.QuestionAttempts.Add(new QuestionAttempt
+                        {
+                            StudentId = userId!.Value,
+                            QuestionId = c.QuestionId,
+                            QuizId = quiz.Id,
+                            IsCorrect = c.IsCorrect,
+                            Answer = Truncate(c.UserAnswer),
+                            Source = QuestionAttempt.SourceQuiz,
+                        });
+                    }
+                }
                 await _db.SaveChangesAsync();
                 scoreId = score.Id;
             }
@@ -250,6 +283,66 @@ namespace ElearningAPI.Controllers
                 questionsCount = quiz.Questions.Count,
                 corrections
             });
+        }
+
+        private Guid? CurrentStudentId() =>
+            User.Identity?.IsAuthenticated == true && User.IsInRole("Student") ? User.GetUserId() : null;
+
+        private static string? Truncate(string? s) => s == null ? null : s.Length <= 2000 ? s : s[..2000];
+
+        // -----------------------------
+        // MES ERREURS (élève) : questions dont la dernière réponse est fausse.
+        // GET /api/Quiz/mistakes
+        // -----------------------------
+        [HttpGet("mistakes")]
+        [Authorize(Roles = "Student")]
+        public async Task<IActionResult> Mistakes()
+        {
+            var studentId = CurrentStudentId();
+            if (studentId == null) return Unauthorized();
+
+            var attempts = await _db.QuestionAttempts.AsNoTracking()
+                .Where(a => a.StudentId == studentId)
+                .Select(a => new { a.QuestionId, a.IsCorrect, a.Answer, a.AnsweredAt })
+                .ToListAsync();
+            var latest = attempts
+                .GroupBy(a => a.QuestionId)
+                .Select(g => new { Last = g.OrderBy(a => a.AnsweredAt).Last(), Misses = g.Count(a => !a.IsCorrect) })
+                .Where(x => !x.Last.IsCorrect)
+                .ToDictionary(x => x.Last.QuestionId);
+            if (latest.Count == 0) return Ok(new List<object>());
+
+            var ids = latest.Keys.ToList();
+            var questions = await _db.Questions.AsNoTracking()
+                .Where(q => ids.Contains(q.Id) && q.Quiz.IsActive)
+                .Select(q => new
+                {
+                    q.Id, q.Statement, q.Options, q.QuizId,
+                    QuizTitle = q.Quiz.Title,
+                    SubjectId = q.Quiz.SubjectId, SubjectName = q.Quiz.Subject.Name,
+                    LevelId = q.Quiz.LevelId, LevelName = q.Quiz.Level.Name,
+                })
+                .ToListAsync();
+
+            var result = questions
+                .Select(q => new
+                {
+                    questionId = q.Id,
+                    statement = q.Statement,
+                    options = q.Options,
+                    quizId = q.QuizId,
+                    quizTitle = q.QuizTitle,
+                    subjectId = q.SubjectId,
+                    subjectName = q.SubjectName,
+                    levelId = q.LevelId,
+                    levelName = q.LevelName,
+                    lastAnswer = latest[q.Id].Last.Answer,
+                    lastAnsweredAt = latest[q.Id].Last.AnsweredAt,
+                    misses = latest[q.Id].Misses,
+                })
+                .OrderByDescending(x => x.lastAnsweredAt)
+                .ToList();
+            return Ok(result);
         }
 
         /// <summary>
