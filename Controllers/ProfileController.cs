@@ -79,7 +79,13 @@ namespace ElearningAPI.Controllers
                     // PHASE 2
                     levelId = student.LevelId,
                     filiereName = student.LevelId == null ? null
-                        : await _db.Levels.Where(l => l.Id == student.LevelId).Select(l => l.Name).FirstOrDefaultAsync()
+                        : await _db.Levels.Where(l => l.Id == student.LevelId).Select(l => l.Name).FirstOrDefaultAsync(),
+                    serieId = student.SerieId,
+                    serieName = student.SerieId == null ? null
+                        : await _db.Series.Where(x => x.Id == student.SerieId).Select(x => x.Name).FirstOrDefaultAsync(),
+                    // Une classe qui a des séries impose d'en choisir une (bandeau « Choisis ta série »).
+                    serieRequired = student.LevelId != null && student.SerieId == null
+                        && await _db.Series.AnyAsync(x => x.LevelId == student.LevelId)
                 });
             }
 
@@ -108,6 +114,8 @@ namespace ElearningAPI.Controllers
         public class FiliereDto
         {
             public Guid LevelId { get; set; }
+            /// <summary>Obligatoire si la classe a des séries.</summary>
+            public Guid? SerieId { get; set; }
         }
 
         [Authorize(Roles = "Student")]
@@ -123,11 +131,16 @@ namespace ElearningAPI.Controllers
             if (level == null)
                 return BadRequest("Filière inconnue.");
 
+            var (serie, serieError) = await SerieRules.ResolveForStudentAsync(_db, level.Id, dto.SerieId);
+            if (serieError != null)
+                return BadRequest(serieError);
+
             student.LevelId = level.Id;
-            student.ClassName = level.Name;
+            student.SerieId = serie?.Id;
+            student.ClassName = SerieRules.ClassLabel(level, serie);
             await _db.SaveChangesAsync();
 
-            return Ok(new { levelId = level.Id, filiereName = level.Name });
+            return Ok(new { levelId = level.Id, filiereName = level.Name, serieId = serie?.Id, serieName = serie?.Name });
         }
 
         // ---------------------------------------------------------
@@ -211,7 +224,13 @@ namespace ElearningAPI.Controllers
                     // PHASE 2
                     levelId = student.LevelId,
                     filiereName = student.LevelId == null ? null
-                        : await _db.Levels.Where(l => l.Id == student.LevelId).Select(l => l.Name).FirstOrDefaultAsync()
+                        : await _db.Levels.Where(l => l.Id == student.LevelId).Select(l => l.Name).FirstOrDefaultAsync(),
+                    serieId = student.SerieId,
+                    serieName = student.SerieId == null ? null
+                        : await _db.Series.Where(x => x.Id == student.SerieId).Select(x => x.Name).FirstOrDefaultAsync(),
+                    // Une classe qui a des séries impose d'en choisir une (bandeau « Choisis ta série »).
+                    serieRequired = student.LevelId != null && student.SerieId == null
+                        && await _db.Series.AnyAsync(x => x.LevelId == student.LevelId)
                 });
             }
 

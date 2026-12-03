@@ -6,6 +6,7 @@ namespace ElearningAPI.DTOs.Epreuve
         public int? Year { get; set; }
         public Guid SubjectId { get; set; }
         public Guid LevelId { get; set; }
+        public Guid? SerieId { get; set; }
         public bool IsCorrected { get; set; }
         public IFormFile? File { get; set; }
 

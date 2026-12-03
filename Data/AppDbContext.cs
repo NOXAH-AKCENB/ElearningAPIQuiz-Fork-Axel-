@@ -38,6 +38,7 @@ public class AppDbContext : DbContext
 
     // NEW: Dynamic Levels & Subjects
     public DbSet<Level> Levels { get; set; }
+    public DbSet<Serie> Series { get; set; }
     public DbSet<Subject> Subjects { get; set; }
 
     // NEW: Guest Epreuve Attempts
@@ -116,8 +117,21 @@ public class AppDbContext : DbContext
             e.HasOne(c => c.Subject).WithMany().HasForeignKey(c => c.SubjectId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(c => c.Level).WithMany().HasForeignKey(c => c.LevelId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(c => new { c.LevelId, c.SubjectId, c.Order });
-            e.HasIndex(c => new { c.LevelId, c.SubjectId, c.Name }).IsUnique();
+            e.HasIndex(c => new { c.LevelId, c.SubjectId, c.SerieId, c.Name }).IsUnique();
+            e.HasOne(c => c.Serie).WithMany().HasForeignKey(c => c.SerieId).OnDelete(DeleteBehavior.Restrict);
         });
+        // Séries : supprimées avec leur classe ; les contrôleurs détachent d'abord les contenus et les élèves
+        // (Restrict partout ailleurs, pour éviter les chemins de cascade multiples sous SQL Server).
+        modelBuilder.Entity<Serie>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(50);
+            e.Property(s => s.Description).HasMaxLength(300);
+            e.HasOne(s => s.Level).WithMany().HasForeignKey(s => s.LevelId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.LevelId, s.Name }).IsUnique();
+        });
+        modelBuilder.Entity<Quizzes>().HasOne(q => q.Serie).WithMany().HasForeignKey(q => q.SerieId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Epreuve>().HasOne(x => x.Serie).WithMany().HasForeignKey(x => x.SerieId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Student>().HasOne<Serie>().WithMany().HasForeignKey(s => s.SerieId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Lesson>(e =>
         {
             e.Property(l => l.Title).HasMaxLength(200);

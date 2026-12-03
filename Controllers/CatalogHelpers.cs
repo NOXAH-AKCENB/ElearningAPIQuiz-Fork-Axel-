@@ -7,6 +7,8 @@ namespace ElearningAPI.Controllers
     /// </summary>
     public class EpreuveCatalogItem
     {
+        public Guid? SerieId { get; set; }
+        public string? SerieName { get; set; }
         public Guid Id { get; set; }
         public string Title { get; set; } = default!;
         public int? Year { get; set; }
@@ -34,6 +36,8 @@ namespace ElearningAPI.Controllers
         public int QuestionsCount { get; set; }
         public Guid? ChapterId { get; set; }
         public string? ChapterName { get; set; }
+        public Guid? SerieId { get; set; }
+        public string? SerieName { get; set; }
         public Guid SubjectId { get; set; }
         public string SubjectName { get; set; } = default!;
         public Guid LevelId { get; set; }

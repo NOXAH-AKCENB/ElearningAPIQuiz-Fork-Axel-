@@ -89,6 +89,8 @@ namespace ElearningAPI.Controllers.Admin
 
             // Les chapitres (et leurs fiches) de ce niveau partent avec lui.
             _db.Chapters.RemoveRange(await _db.Chapters.Where(c => c.LevelId == id).ToListAsync());
+            // Séries : leurs contenus et leurs élèves sont détachés avant leur suppression avec la classe.
+            await SeriesAdminController.DetachSeriesOfLevelAsync(_db, id);
             _db.Levels.Remove(level);
             await _db.SaveChangesAsync();
 

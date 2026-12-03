@@ -26,6 +26,8 @@ namespace ElearningAPI.Controllers
         public string SubjectName { get; set; } = default!;
         public Guid LevelId { get; set; }
         public string LevelName { get; set; } = default!;
+        public Guid? SerieId { get; set; }
+        public string? SerieName { get; set; }
         public int LessonsCount { get; set; }
         public int QuizzesCount { get; set; }
         public int QuestionsCount { get; set; }
@@ -65,6 +67,7 @@ namespace ElearningAPI.Controllers
 
             var query = _db.Chapters.AsNoTracking().AsQueryable();
             if (visible != null) query = query.Where(c => visible.Contains(c.LevelId));
+            query = _access.VisibleToSerie(query, viewer);
             if (levelId.HasValue) query = query.Where(c => c.LevelId == levelId.Value);
             if (subjectId.HasValue) query = query.Where(c => c.SubjectId == subjectId.Value);
 
@@ -79,6 +82,8 @@ namespace ElearningAPI.Controllers
                     SubjectName = c.Subject.Name,
                     LevelId = c.LevelId,
                     LevelName = c.Level.Name,
+                    SerieId = c.SerieId,
+                    SerieName = c.Serie != null ? c.Serie.Name : null,
                     LessonsCount = c.Lessons.Count(l => l.IsPublished),
                     QuizzesCount = _db.Quizzes.Count(q => q.ChapterId == c.Id && q.IsActive),
                     QuestionsCount = _db.Questions.Count(q => q.Quiz.ChapterId == c.Id && q.Quiz.IsActive),
@@ -105,14 +110,15 @@ namespace ElearningAPI.Controllers
                 .Where(c => c.Id == id)
                 .Select(c => new
                 {
-                    c.Id, c.Name, c.Description, c.Order, c.SubjectId, c.LevelId,
+                    c.Id, c.Name, c.Description, c.Order, c.SubjectId, c.LevelId, c.SerieId,
+                    SerieName = c.Serie != null ? c.Serie.Name : null,
                     SubjectName = c.Subject.Name, LevelName = c.Level.Name,
                 })
                 .FirstOrDefaultAsync();
             if (chapter == null) return NotFound("Chapitre introuvable.");
 
             var visible = _access.VisibleLevels(viewer);
-            if (visible != null && !visible.Contains(chapter.LevelId))
+            if ((visible != null && !visible.Contains(chapter.LevelId)) || !_access.CanSeeSerie(viewer, chapter.LevelId, chapter.SerieId))
                 return StatusCode(StatusCodes.Status403Forbidden, LockedError());
 
             var lessons = await _db.Lessons.AsNoTracking()
@@ -143,7 +149,7 @@ namespace ElearningAPI.Controllers
             return Ok(new
             {
                 chapter.Id, chapter.Name, chapter.Description, chapter.Order,
-                chapter.SubjectId, chapter.SubjectName, chapter.LevelId, chapter.LevelName,
+                chapter.SubjectId, chapter.SubjectName, chapter.LevelId, chapter.LevelName, chapter.SerieId, chapter.SerieName,
                 lessons, quizzes, progress,
             });
         }
@@ -161,12 +167,13 @@ namespace ElearningAPI.Controllers
                     ChapterId = l.ChapterId, ChapterName = l.Chapter.Name,
                     SubjectId = l.Chapter.SubjectId, SubjectName = l.Chapter.Subject.Name,
                     LevelId = l.Chapter.LevelId, LevelName = l.Chapter.Level.Name,
+                    SerieId = l.Chapter.SerieId,
                 })
                 .FirstOrDefaultAsync();
             if (lesson == null) return NotFound("Fiche introuvable.");
 
             var visible = _access.VisibleLevels(viewer);
-            if (visible != null && !visible.Contains(lesson.LevelId))
+            if ((visible != null && !visible.Contains(lesson.LevelId)) || !_access.CanSeeSerie(viewer, lesson.LevelId, lesson.SerieId))
                 return StatusCode(StatusCodes.Status403Forbidden, LockedError());
 
             var siblings = await _db.Lessons.AsNoTracking()

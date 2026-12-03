@@ -4,7 +4,7 @@ namespace ElearningAPI.Models.School
     /// Chapitre du programme pour une matière et une filière (niveau) données.
     /// Il regroupe des fiches de cours et des quiz.
     /// </summary>
-    public class Chapter
+    public class Chapter : ISerieScoped
     {
         public Guid Id { get; set; } = Guid.NewGuid();
         public string Name { get; set; } = default!;
@@ -16,6 +16,10 @@ namespace ElearningAPI.Models.School
         public Subject Subject { get; set; } = default!;
         public Guid LevelId { get; set; }
         public Level Level { get; set; } = default!;
+
+        /// <summary>Série de la classe (facultative ; sans série = commun à toute la classe).</summary>
+        public Guid? SerieId { get; set; }
+        public Serie? Serie { get; set; }
 
         public List<Lesson> Lessons { get; set; } = new();
     }

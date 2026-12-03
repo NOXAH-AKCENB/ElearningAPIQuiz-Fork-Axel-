@@ -56,13 +56,20 @@ namespace ElearningAPI.Controllers
 
             // PHASE 2 : filière et parrain
             string? className = dto.ClassName;
+            Guid? serieId = null;
             if (dto.LevelId.HasValue)
             {
                 var level = await _db.Levels.FindAsync(dto.LevelId.Value);
                 if (level == null)
                     return BadRequest("Filière inconnue.");
-                className = level.Name;
+                var (serie, serieError) = await SerieRules.ResolveForStudentAsync(_db, level.Id, dto.SerieId);
+                if (serieError != null)
+                    return BadRequest(serieError);
+                serieId = serie?.Id;
+                className = SerieRules.ClassLabel(level, serie);
             }
+            else if (dto.SerieId.HasValue)
+                return BadRequest("Choisis d'abord ta classe.");
 
             Student? referrer = null;
             if (!string.IsNullOrWhiteSpace(dto.ReferralCode))
@@ -84,6 +91,7 @@ namespace ElearningAPI.Controllers
                 SchoolName = dto.SchoolName ?? string.Empty,
                 ClassName = className ?? string.Empty,
                 LevelId = dto.LevelId,
+                SerieId = serieId,
                 ReferredById = referrer?.Id,
                 ReferralCode = SubscriptionService.NewReferralCode(),
                 Role = "Student",
@@ -287,7 +295,8 @@ namespace ElearningAPI.Controllers
                     city = student.City,
                     schoolName = student.SchoolName,
                     className = student.ClassName,
-                    levelId = student.LevelId
+                    levelId = student.LevelId,
+                    serieId = student.SerieId
                 });
             }
 

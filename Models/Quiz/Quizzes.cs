@@ -4,7 +4,7 @@ using ElearningAPI.Models.School;
 
 namespace ElearningAPI.Models.Quiz
 {
-    public class Quizzes
+    public class Quizzes : ISerieScoped
     {
         public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -18,6 +18,10 @@ namespace ElearningAPI.Models.Quiz
         // NEW dynamic level
         public Guid LevelId { get; set; }
         public Level Level { get; set; } = default!;
+
+        // PHASE 4 : série de la classe (facultative ; sans série = commun à toute la classe)
+        public Guid? SerieId { get; set; }
+        public Serie? Serie { get; set; }
 
         // PHASE 4 : chapitre du programme (facultatif, même matière et même niveau que le quiz)
         public Guid? ChapterId { get; set; }

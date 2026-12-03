@@ -97,3 +97,20 @@ Progression d'un chapitre = questions dont la dernière tentative est juste / qu
 `POST /api/admin/quiz/import` accepte un champ `chapter` (nom) : le chapitre est créé s'il manque et les quiz déjà
 présents y sont rattachés. Supprimer un niveau ou une matière supprime ses chapitres ; supprimer un chapitre
 détache ses quiz (ils sont conservés).
+
+## Séries (phase 4)
+
+Une classe (niveau) peut avoir plusieurs **séries** : `A4`, `C`, `D`… (modèle `Serie`, `Models/School/Serie.cs`).
+
+- **Élève** : `SerieId` choisi à l'inscription (`signup-student`) ou via `PUT /api/Profile/filiere { levelId, serieId }`.
+  Obligatoire si la classe a des séries, refusé sinon. Un élève qui n'a pas encore de série (compte antérieur) voit
+  `serieRequired: true` dans son profil et dans `GET /api/Access/…` : l'appli lui demande d'en choisir une.
+- **Contenus** : `SerieId` facultatif sur les quiz, épreuves et chapitres (même classe obligatoirement). Sans série,
+  le contenu est commun à toute la classe. Un élève avec série ne voit, dans sa classe, que sa série et le commun ;
+  l'accès direct à une autre série répond 403 `SERIE_LOCKED`. Invités, admins et autres classes : pas de restriction.
+- **Abonnement** : inchangé, il reste par classe (un abonné à « Terminale » a accès à toutes ses séries autorisées).
+- **Routes** : `GET /api/series?levelId=`, `GET /api/levels` (champ `series`), admin : `GET/POST /api/admin/series`,
+  `PUT/DELETE /api/admin/series/{id}`, `POST /api/admin/series/import` (idempotent, classe par son nom).
+  Supprimer une série rend ses contenus communs et remet ses élèves « sans série ».
+- **Imports** : `quiz/import` et `chapters/import` acceptent `serie` (nom d'une série existante de la classe).
+  Un chapitre est unique par (classe, matière, série, nom).

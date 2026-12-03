@@ -14,6 +14,8 @@ namespace ElearningAPI.DTOs
 
         // PHASE 2 : filière (niveau) et code de parrainage (facultatif)
         public Guid? LevelId { get; set; }
+        /// <summary>Série de la classe : obligatoire si la classe en possède.</summary>
+        public Guid? SerieId { get; set; }
         public string? ReferralCode { get; set; }
 
     }

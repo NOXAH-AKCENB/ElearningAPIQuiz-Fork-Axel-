@@ -19,7 +19,14 @@ namespace ElearningAPI.Controllers
         [HttpGet]
         public async Task<IActionResult> GetLevels()
         {
-            var levels = await _db.Levels.ToListAsync();
+            var levels = await _db.Levels.AsNoTracking()
+                .Select(l => new
+                {
+                    l.Id, l.Name, l.Order, l.Description,
+                    series = _db.Series.Where(s => s.LevelId == l.Id).OrderBy(s => s.Order).ThenBy(s => s.Name)
+                        .Select(s => new { s.Id, s.Name, s.Description, s.Order, s.LevelId }).ToList()
+                })
+                .ToListAsync();
             return Ok(levels);
         }
 

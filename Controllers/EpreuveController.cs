@@ -46,6 +46,7 @@ namespace ElearningAPI.Controllers
             var viewer = await _access.GetViewerAsync(HttpContext);
             var visible = _access.VisibleLevels(viewer);
             if (visible != null) query = query.Where(e => visible.Contains(e.LevelId));
+            query = _access.VisibleToSerie(query, viewer);
 
             if (levelId.HasValue) query = query.Where(e => e.LevelId == levelId.Value);
             if (subjectId.HasValue) query = query.Where(e => e.SubjectId == subjectId.Value);
@@ -62,6 +63,8 @@ namespace ElearningAPI.Controllers
                 .ThenBy(e => e.Title)
                 .Select(e => new EpreuveCatalogItem
                 {
+                    SerieId = e.SerieId,
+                    SerieName = e.Serie != null ? e.Serie.Name : null,
                     Id = e.Id,
                     Title = e.Title,
                     Year = e.Year,
@@ -103,7 +106,7 @@ namespace ElearningAPI.Controllers
 
             var viewer = await _access.GetViewerAsync(HttpContext);
             var itemType = epreuve.IsCorrected ? ResourceAccess.TypeCorrige : ResourceAccess.TypeEpreuve;
-            var decision = await _access.CheckAsync(viewer, itemType, epreuve.Id, epreuve.LevelId, register: true);
+            var decision = await _access.CheckAsync(viewer, itemType, epreuve.Id, epreuve.LevelId, register: true, epreuve.SerieId);
 
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
@@ -153,7 +156,7 @@ namespace ElearningAPI.Controllers
 
             var viewer = await _access.GetViewerAsync(HttpContext);
             var itemType = epreuve.IsCorrected ? ResourceAccess.TypeCorrige : ResourceAccess.TypeEpreuve;
-            var d = await _access.CheckAsync(viewer, itemType, epreuve.Id, epreuve.LevelId, register: false);
+            var d = await _access.CheckAsync(viewer, itemType, epreuve.Id, epreuve.LevelId, register: false, epreuve.SerieId);
 
             return Ok(new
             {
@@ -199,7 +202,8 @@ namespace ElearningAPI.Controllers
             [FromForm] Guid subjectId,
             [FromForm] Guid levelId,
             [FromForm] bool isCorrected,
-            [FromForm] Guid? sujetId)
+            [FromForm] Guid? sujetId,
+            [FromForm] Guid? serieId)
         {
             if (file == null || file.Length == 0)
                 return BadRequest("Aucun fichier fourni.");
@@ -217,6 +221,8 @@ namespace ElearningAPI.Controllers
 
             var linkError = await ValidateSujetLinkAsync(null, isCorrected, sujetId, subjectId, levelId);
             if (linkError != null) return linkError;
+            var serieError = await SerieRules.CheckContentAsync(_context, serieId, levelId);
+            if (serieError != null) return BadRequest(serieError);
 
             var uploadsPath = Path.Combine(_env.ContentRootPath, "Uploads", "Epreuves");
             if (!Directory.Exists(uploadsPath))
@@ -244,6 +250,7 @@ namespace ElearningAPI.Controllers
                 Year = year,
                 SubjectId = subjectId,
                 LevelId = levelId,
+                SerieId = serieId,
                 IsCorrected = isCorrected,
                 SujetId = isCorrected ? sujetId : null,
                 PdfFile = publicUrl
@@ -438,6 +445,8 @@ namespace ElearningAPI.Controllers
 
             var linkError = await ValidateSujetLinkAsync(epreuve.Id, dto.IsCorrected, dto.SujetId, dto.SubjectId, dto.LevelId);
             if (linkError != null) return linkError;
+            var serieError = await SerieRules.CheckContentAsync(_context, dto.SerieId, dto.LevelId);
+            if (serieError != null) return BadRequest(serieError);
 
             // Un sujet qui devient corrigé perd son propre corrigé (un corrigé ne se corrige pas).
             if (dto.IsCorrected && !epreuve.IsCorrected)
@@ -449,6 +458,7 @@ namespace ElearningAPI.Controllers
             epreuve.Year = dto.Year;
             epreuve.SubjectId = dto.SubjectId;
             epreuve.LevelId = dto.LevelId;
+            epreuve.SerieId = dto.SerieId;
             epreuve.IsCorrected = dto.IsCorrected;
 
             if (dto.File != null && !IsPdf(dto.File))

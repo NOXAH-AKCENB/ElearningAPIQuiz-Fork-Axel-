@@ -1,5 +1,6 @@
 using ElearningAPI.Helpers;
 using ElearningAPI.Models.Billing;
+using ElearningAPI.Models.School;
 using Microsoft.EntityFrameworkCore;
 
 namespace ElearningAPI.Services
@@ -19,6 +20,7 @@ namespace ElearningAPI.Services
         public const string CodeQuotaReached = "QUOTA_REACHED";
         public const string CodeFiliereRequired = "FILIERE_REQUIRED";
         public const string CodeFiliereLocked = "FILIERE_LOCKED";
+        public const string CodeSerieLocked = "SERIE_LOCKED";
 
         private readonly AppDbContext _db;
         private readonly IConfiguration _config;
@@ -40,6 +42,7 @@ namespace ElearningAPI.Services
             public bool IsAdmin { get; init; }
             public Student? Student { get; init; }
             public Guid? FiliereId => Student?.LevelId;
+            public Guid? SerieId => Student?.SerieId;
             public HashSet<Guid> SubscribedLevels { get; init; } = new();
             public bool IsGuest => UserId == null;
             public string Ip { get; init; } = "unknown";
@@ -98,10 +101,25 @@ namespace ElearningAPI.Services
         }
 
         /// <summary>
+        /// Série : un élève qui a choisi sa série ne voit, dans sa classe, que les contenus de sa série et ceux
+        /// communs à la classe. Invités, admins, élèves sans série et autres classes : aucune restriction.
+        /// </summary>
+        public IQueryable<T> VisibleToSerie<T>(IQueryable<T> query, Viewer viewer) where T : class, ISerieScoped
+        {
+            if (viewer.SerieId == null || viewer.FiliereId == null) return query;
+            var level = viewer.FiliereId.Value;
+            var serie = viewer.SerieId.Value;
+            return query.Where(x => x.SerieId == null || x.LevelId != level || x.SerieId == serie);
+        }
+
+        public bool CanSeeSerie(Viewer viewer, Guid levelId, Guid? serieId) =>
+            serieId == null || viewer.SerieId == null || viewer.FiliereId != levelId || viewer.SerieId == serieId;
+
+        /// <summary>
         /// Vérifie (et enregistre si <paramref name="register"/>) l'ouverture d'une ressource.
         /// itemType : ResourceAccess.TypeEpreuve / TypeCorrige / TypeQuiz.
         /// </summary>
-        public async Task<Decision> CheckAsync(Viewer viewer, string itemType, Guid itemId, Guid levelId, bool register)
+        public async Task<Decision> CheckAsync(Viewer viewer, string itemType, Guid itemId, Guid levelId, bool register, Guid? serieId = null)
         {
             if (viewer.IsAdmin)
                 return new Decision { Allowed = true, Unlimited = true };
@@ -111,6 +129,14 @@ namespace ElearningAPI.Services
 
             if (viewer.Student == null)
                 return new Decision { Allowed = true, Unlimited = true };
+
+            if (!CanSeeSerie(viewer, levelId, serieId))
+                return new Decision
+                {
+                    Code = CodeSerieLocked,
+                    LevelId = levelId,
+                    Message = "Cette ressource est réservée à une autre série de ta classe."
+                };
 
             if (viewer.SubscribedLevels.Contains(levelId))
                 return new Decision { Allowed = true, Unlimited = true };
@@ -274,11 +300,20 @@ namespace ElearningAPI.Services
             if (student.LevelId.HasValue)
                 filiereName = await _db.Levels.Where(l => l.Id == student.LevelId).Select(l => l.Name).FirstOrDefaultAsync();
 
+            string? serieName = null;
+            if (student.SerieId.HasValue)
+                serieName = await _db.Series.Where(x => x.Id == student.SerieId).Select(x => x.Name).FirstOrDefaultAsync();
+            var serieRequired = student.LevelId.HasValue && student.SerieId == null
+                && await _db.Series.AnyAsync(x => x.LevelId == student.LevelId);
+
             return new
             {
                 mode = viewer.FiliereId.HasValue && viewer.SubscribedLevels.Contains(viewer.FiliereId.Value) ? "subscriber" : "free",
                 filiereId = student.LevelId,
                 filiereName,
+                serieId = student.SerieId,
+                serieName,
+                serieRequired,
                 subscribedLevelIds = viewer.SubscribedLevels,
                 subscriptions,
                 quotas = new

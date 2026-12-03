@@ -27,10 +27,10 @@ namespace ElearningAPI.Controllers
         }
 
         /// <summary>PHASE 2 : règles d'accès aux quiz (invité : aucun ; gratuit : 3 ; abonné : illimité).</summary>
-        private async Task<AccessService.Decision> QuizAccessAsync(Guid quizId, Guid levelId, bool register)
+        private async Task<AccessService.Decision> QuizAccessAsync(Guid quizId, Guid levelId, bool register, Guid? serieId = null)
         {
             var viewer = await _access.GetViewerAsync(HttpContext);
-            return await _access.CheckAsync(viewer, ResourceAccess.TypeQuiz, quizId, levelId, register);
+            return await _access.CheckAsync(viewer, ResourceAccess.TypeQuiz, quizId, levelId, register, serieId);
         }
 
         // -----------------------------
@@ -45,8 +45,10 @@ namespace ElearningAPI.Controllers
         {
             var query = _db.Quizzes.Where(q => q.IsActive);
 
-            var visible = _access.VisibleLevels(await _access.GetViewerAsync(HttpContext));
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var visible = _access.VisibleLevels(viewer);
             if (visible != null) query = query.Where(q => visible.Contains(q.LevelId));
+            query = _access.VisibleToSerie(query, viewer);
 
             if (levelId.HasValue) query = query.Where(q => q.LevelId == levelId.Value);
             if (subjectId.HasValue) query = query.Where(q => q.SubjectId == subjectId.Value);
@@ -66,6 +68,8 @@ namespace ElearningAPI.Controllers
                     QuestionsCount = q.Questions.Count,
                     ChapterId = q.ChapterId,
                     ChapterName = q.Chapter != null ? q.Chapter.Name : null,
+                    SerieId = q.SerieId,
+                    SerieName = q.Serie != null ? q.Serie.Name : null,
                     SubjectId = q.SubjectId,
                     SubjectName = q.Subject.Name,
                     LevelId = q.LevelId,
@@ -117,7 +121,8 @@ namespace ElearningAPI.Controllers
         [HttpGet]
         public async Task<IActionResult> GetQuizzes([FromQuery] Guid levelId, [FromQuery] Guid subjectId)
         {
-            var quizzes = await _db.Quizzes
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var quizzes = await _access.VisibleToSerie(_db.Quizzes, viewer)
                 .Where(q => q.LevelId == levelId && q.SubjectId == subjectId && q.IsActive)
                 .OrderBy(q => q.Title.ToLower())
                 .Select(q => new QuizListDto
@@ -145,7 +150,7 @@ namespace ElearningAPI.Controllers
             if (quiz == null)
                 return NotFound("Quiz not found");
 
-            var decision = await QuizAccessAsync(quiz.Id, quiz.LevelId, register: true);
+            var decision = await QuizAccessAsync(quiz.Id, quiz.LevelId, register: true, quiz.SerieId);
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
@@ -177,8 +182,8 @@ namespace ElearningAPI.Controllers
             if (question == null)
                 return NotFound("Question not found");
 
-            var levelId = await _db.Quizzes.Where(q => q.Id == question.QuizId).Select(q => q.LevelId).FirstAsync();
-            var decision = await QuizAccessAsync(question.QuizId, levelId, register: false);
+            var owner = await _db.Quizzes.Where(q => q.Id == question.QuizId).Select(q => new { q.LevelId, q.SerieId }).FirstAsync();
+            var decision = await QuizAccessAsync(question.QuizId, owner.LevelId, register: false, owner.SerieId);
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
@@ -231,7 +236,7 @@ namespace ElearningAPI.Controllers
                     return Unauthorized("Invalid token");
             }
 
-            var decision = await QuizAccessAsync(quiz.Id, quiz.LevelId, register: false);
+            var decision = await QuizAccessAsync(quiz.Id, quiz.LevelId, register: false, quiz.SerieId);
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
@@ -419,6 +424,7 @@ namespace ElearningAPI.Controllers
                     q.IsActive,
                     q.CreatedAt,
                     q.ChapterId,
+                    q.SerieId,
                     LevelId = q.LevelId,
                     SubjectId = q.SubjectId,
                     QuestionsCount = q.Questions.Count

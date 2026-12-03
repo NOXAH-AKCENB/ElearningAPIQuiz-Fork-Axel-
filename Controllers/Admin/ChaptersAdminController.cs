@@ -1,3 +1,4 @@
+using ElearningAPI.Helpers;
 using ElearningAPI.Models.School;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -27,6 +28,8 @@ namespace ElearningAPI.Controllers.Admin
             public int? Order { get; set; }
             public Guid SubjectId { get; set; }
             public Guid LevelId { get; set; }
+            /// <summary>Facultatif : série de la classe (sans série, chapitre commun à la classe).</summary>
+            public Guid? SerieId { get; set; }
         }
 
         public class LessonDto
@@ -58,6 +61,8 @@ namespace ElearningAPI.Controllers.Admin
             public string Name { get; set; } = "";
             public string? Description { get; set; }
             public int? Order { get; set; }
+            /// <summary>Facultatif : nom d'une série existante de la classe.</summary>
+            public string? Serie { get; set; }
             public List<ImportLessonDto> Lessons { get; set; } = new();
         }
 
@@ -73,8 +78,9 @@ namespace ElearningAPI.Controllers.Admin
             static string Key(string s) => s.Trim().ToLowerInvariant();
             var levels = (await _db.Levels.ToListAsync()).GroupBy(l => Key(l.Name)).ToDictionary(g => g.Key, g => g.First().Id);
             var subjects = (await _db.Subjects.ToListAsync()).GroupBy(x => Key(x.Name)).ToDictionary(g => g.Key, g => g.First().Id);
+            var seriesByName = (await _db.Series.ToListAsync()).ToDictionary(s => (s.LevelId, Key(s.Name)), s => s.Id);
             var known = (await _db.Chapters.Include(c => c.Lessons).ToListAsync())
-                .GroupBy(c => (c.LevelId, c.SubjectId, Key(c.Name))).ToDictionary(g => g.Key, g => g.First());
+                .GroupBy(c => (c.LevelId, c.SubjectId, c.SerieId, Key(c.Name))).ToDictionary(g => g.Key, g => g.First());
 
             int createdChapters = 0, createdLessons = 0;
             var skipped = new List<string>();
@@ -84,10 +90,16 @@ namespace ElearningAPI.Controllers.Admin
                 if (string.IsNullOrWhiteSpace(dto.Name) || dto.Name.Trim().Length > 150) { skipped.Add($"{label} : nom invalide"); continue; }
                 if (!levels.TryGetValue(Key(dto.Level), out var levelId)) { skipped.Add($"{label} : filière introuvable"); continue; }
                 if (!subjects.TryGetValue(Key(dto.Subject), out var subjectId)) { skipped.Add($"{label} : matière introuvable"); continue; }
+                Guid? serieId = null;
+                if (!string.IsNullOrWhiteSpace(dto.Serie))
+                {
+                    if (!seriesByName.TryGetValue((levelId, Key(dto.Serie)), out var foundSerie)) { skipped.Add($"{label} : série introuvable"); continue; }
+                    serieId = foundSerie;
+                }
                 var bad = dto.Lessons.Select((l, i) => (Error: ValidateLesson(new LessonDto { Title = l.Title, Content = l.Content, Order = l.Order }), Number: i + 1)).FirstOrDefault(x => x.Error != null);
                 if (bad.Error != null) { skipped.Add($"{label} : fiche {bad.Number} invalide ({bad.Error})"); continue; }
 
-                if (!known.TryGetValue((levelId, subjectId, Key(dto.Name)), out var chapter))
+                if (!known.TryGetValue((levelId, subjectId, serieId, Key(dto.Name)), out var chapter))
                 {
                     var nextOrder = known.Values.Where(c => c.LevelId == levelId && c.SubjectId == subjectId).Select(c => c.Order).DefaultIfEmpty(0).Max() + 1;
                     chapter = new Chapter
@@ -97,9 +109,10 @@ namespace ElearningAPI.Controllers.Admin
                         Order = dto.Order ?? nextOrder,
                         LevelId = levelId,
                         SubjectId = subjectId,
+                        SerieId = serieId,
                     };
                     _db.Chapters.Add(chapter);
-                    known[(levelId, subjectId, Key(dto.Name))] = chapter;
+                    known[(levelId, subjectId, serieId, Key(dto.Name))] = chapter;
                     createdChapters++;
                 }
 
@@ -132,7 +145,8 @@ namespace ElearningAPI.Controllers.Admin
                 .OrderBy(c => c.Level.Order).ThenBy(c => c.Subject.Name).ThenBy(c => c.Order).ThenBy(c => c.Name)
                 .Select(c => new
                 {
-                    c.Id, c.Name, c.Description, c.Order, c.SubjectId, c.LevelId,
+                    c.Id, c.Name, c.Description, c.Order, c.SubjectId, c.LevelId, c.SerieId,
+                    SerieName = c.Serie != null ? c.Serie.Name : null,
                     SubjectName = c.Subject.Name, LevelName = c.Level.Name,
                     LessonsCount = c.Lessons.Count,
                     QuizzesCount = _db.Quizzes.Count(q => q.ChapterId == c.Id),
@@ -150,10 +164,12 @@ namespace ElearningAPI.Controllers.Admin
             if (dto.Order is < 0 or > 1000) return "Position invalide.";
             if (!await _db.Subjects.AnyAsync(s => s.Id == dto.SubjectId)) return "Matière introuvable.";
             if (!await _db.Levels.AnyAsync(l => l.Id == dto.LevelId)) return "Niveau introuvable.";
+            var serieError = await SerieRules.CheckContentAsync(_db, dto.SerieId, dto.LevelId);
+            if (serieError != null) return serieError;
             var lower = name.ToLower();
             var duplicate = await _db.Chapters.AnyAsync(c =>
-                c.LevelId == dto.LevelId && c.SubjectId == dto.SubjectId && c.Name.ToLower() == lower && c.Id != existingId);
-            return duplicate ? "Ce chapitre existe déjà pour cette matière et ce niveau." : null;
+                c.LevelId == dto.LevelId && c.SubjectId == dto.SubjectId && c.SerieId == dto.SerieId && c.Name.ToLower() == lower && c.Id != existingId);
+            return duplicate ? "Ce chapitre existe déjà pour cette matière, ce niveau et cette série." : null;
         }
 
         [HttpPost]
@@ -171,6 +187,7 @@ namespace ElearningAPI.Controllers.Admin
                 Order = dto.Order ?? next,
                 SubjectId = dto.SubjectId,
                 LevelId = dto.LevelId,
+                SerieId = dto.SerieId,
             };
             _db.Chapters.Add(chapter);
             await _db.SaveChangesAsync();
@@ -195,6 +212,7 @@ namespace ElearningAPI.Controllers.Admin
             chapter.Order = dto.Order ?? chapter.Order;
             chapter.SubjectId = dto.SubjectId;
             chapter.LevelId = dto.LevelId;
+            chapter.SerieId = dto.SerieId;
             await _db.SaveChangesAsync();
             return Ok(new { message = "Chapitre modifié" });
         }

@@ -36,6 +36,9 @@ public class Student
     // PHASE 2 : filière (classe + série) choisie par l'élève = un niveau du catalogue.
     public Guid? LevelId { get; set; }
 
+    // PHASE 4 : série de la classe (obligatoire si la classe en possède, vide sinon).
+    public Guid? SerieId { get; set; }
+
     // PHASE 2 : parrainage.
     public string? ReferralCode { get; set; }
     public Guid? ReferredById { get; set; }
