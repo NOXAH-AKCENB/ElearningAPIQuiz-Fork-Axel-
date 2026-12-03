@@ -55,6 +55,10 @@ public class AppDbContext : DbContext
     public DbSet<ReferralReward> ReferralRewards { get; set; }
     public DbSet<QuestionAttempt> QuestionAttempts { get; set; }
 
+    // PHASE 4 : chapitres du programme et fiches de cours
+    public DbSet<Chapter> Chapters { get; set; }
+    public DbSet<Lesson> Lessons { get; set; }
+
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -101,6 +105,27 @@ public class AppDbContext : DbContext
             e.Property(a => a.Source).HasMaxLength(16);
             e.Property(a => a.Answer).HasMaxLength(2000);
         });
+
+        // Chapitres : Restrict sur matière/niveau (évite les chemins de cascade multiples sous SQL Server ;
+        // les contrôleurs de suppression retirent les chapitres au préalable). Un quiz perd son chapitre
+        // à la suppression de celui-ci ; les fiches disparaissent avec leur chapitre.
+        modelBuilder.Entity<Chapter>(e =>
+        {
+            e.Property(c => c.Name).HasMaxLength(150);
+            e.Property(c => c.Description).HasMaxLength(500);
+            e.HasOne(c => c.Subject).WithMany().HasForeignKey(c => c.SubjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.Level).WithMany().HasForeignKey(c => c.LevelId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(c => new { c.LevelId, c.SubjectId, c.Order });
+            e.HasIndex(c => new { c.LevelId, c.SubjectId, c.Name }).IsUnique();
+        });
+        modelBuilder.Entity<Lesson>(e =>
+        {
+            e.Property(l => l.Title).HasMaxLength(200);
+            e.HasOne(l => l.Chapter).WithMany(c => c.Lessons).HasForeignKey(l => l.ChapterId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(l => new { l.ChapterId, l.Order });
+        });
+        modelBuilder.Entity<Quizzes>()
+            .HasOne(q => q.Chapter).WithMany().HasForeignKey(q => q.ChapterId).OnDelete(DeleteBehavior.SetNull);
 
         modelBuilder.Entity<Subscription>()
             .HasIndex(s => new { s.UserId, s.LevelId, s.EndsAt });

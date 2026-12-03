@@ -19,6 +19,10 @@ namespace ElearningAPI.Models.Quiz
         public Guid LevelId { get; set; }
         public Level Level { get; set; } = default!;
 
+        // PHASE 4 : chapitre du programme (facultatif, même matière et même niveau que le quiz)
+        public Guid? ChapterId { get; set; }
+        public Chapter? Chapter { get; set; }
+
         public float Coefficient { get; set; }
         public bool IsActive { get; set; } = true;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

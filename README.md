@@ -78,3 +78,22 @@ Champs facultatifs : `ImageUrl` (schéma, téléversé via `POST /api/admin/quiz
 `Uploads/QuestionImages`), `Unit` et `Tolerance` (écart absolu accepté) pour les questions numériques.
 Création, modification et import (`/api/admin/quiz/import`, champs `type`, `unit`, `tolerance`, `imageUrl`)
 passent par `QuestionRules`, qui valide et normalise ; un champ invalide renvoie `400` avec un message.
+
+## Chapitres et fiches de cours (phase 4)
+
+Un **chapitre** appartient à un couple (niveau, matière) ; son nom est unique dans ce couple. Il regroupe des
+**fiches de cours** (texte « markdown léger » + LaTeX, `**gras**`, `*italique*`) et des quiz (un quiz a au plus
+un chapitre, `ChapterId`, qui doit être du même niveau et de la même matière).
+
+| Route | Rôle |
+|---|---|
+| `GET /api/chapters?levelId=&subjectId=` | Chapitres visibles (selon la filière de l'élève), avec nombre de fiches/quiz et progression |
+| `GET /api/chapters/{id}` | Détail : fiches et quiz du chapitre |
+| `GET /api/lessons/{id}` | Une fiche (précédente/suivante) |
+| `GET/POST/PUT/DELETE /api/admin/chapters…` | CRUD admin des chapitres et fiches, `reorder` |
+| `POST /api/admin/chapters/import` | Import idempotent (niveau/matière par nom) : l'existant n'est jamais modifié |
+
+Progression d'un chapitre = questions dont la dernière tentative est juste / questions des quiz actifs du chapitre.
+`POST /api/admin/quiz/import` accepte un champ `chapter` (nom) : le chapitre est créé s'il manque et les quiz déjà
+présents y sont rattachés. Supprimer un niveau ou une matière supprime ses chapitres ; supprimer un chapitre
+détache ses quiz (ils sont conservés).

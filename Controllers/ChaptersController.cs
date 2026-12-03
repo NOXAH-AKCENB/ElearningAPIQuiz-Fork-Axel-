@@ -1,0 +1,217 @@
+using ElearningAPI.Helpers;
+using ElearningAPI.Models.School;
+using ElearningAPI.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace ElearningAPI.Controllers
+{
+    /// <summary>Progression d'un élève sur un chapitre : questions dont la dernière réponse est juste.</summary>
+    public class ChapterProgressDto
+    {
+        public int TotalQuestions { get; set; }
+        public int AttemptedQuestions { get; set; }
+        public int MasteredQuestions { get; set; }
+        /// <summary>Questions maîtrisées / total (0 à 100).</summary>
+        public int Percent => TotalQuestions == 0 ? 0 : (int)Math.Round(MasteredQuestions * 100.0 / TotalQuestions);
+    }
+
+    public class ChapterItemDto
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = default!;
+        public string? Description { get; set; }
+        public int Order { get; set; }
+        public Guid SubjectId { get; set; }
+        public string SubjectName { get; set; } = default!;
+        public Guid LevelId { get; set; }
+        public string LevelName { get; set; } = default!;
+        public int LessonsCount { get; set; }
+        public int QuizzesCount { get; set; }
+        public int QuestionsCount { get; set; }
+        /// <summary>Absent pour les invités et les administrateurs.</summary>
+        public ChapterProgressDto? Progress { get; set; }
+    }
+
+    public class LessonSummaryDto
+    {
+        public Guid Id { get; set; }
+        public string Title { get; set; } = default!;
+        public int Order { get; set; }
+    }
+
+    /// <summary>Chapitres du programme et fiches de cours, côté élève.</summary>
+    [ApiController]
+    public class ChaptersController : ControllerBase
+    {
+        private readonly AppDbContext _db;
+        private readonly AccessService _access;
+
+        public ChaptersController(AppDbContext db, AccessService access)
+        {
+            _db = db;
+            _access = access;
+        }
+
+        private object LockedError() => new { code = AccessService.CodeFiliereLocked, message = "Ce contenu appartient à une autre filière." };
+
+        // GET /api/chapters?levelId=&subjectId=
+        // Seuls les chapitres qui ont une fiche publiée ou un quiz actif sont listés.
+        [HttpGet("api/chapters")]
+        public async Task<IActionResult> List([FromQuery] Guid? levelId, [FromQuery] Guid? subjectId)
+        {
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var visible = _access.VisibleLevels(viewer);
+
+            var query = _db.Chapters.AsNoTracking().AsQueryable();
+            if (visible != null) query = query.Where(c => visible.Contains(c.LevelId));
+            if (levelId.HasValue) query = query.Where(c => c.LevelId == levelId.Value);
+            if (subjectId.HasValue) query = query.Where(c => c.SubjectId == subjectId.Value);
+
+            var items = await query
+                .Select(c => new ChapterItemDto
+                {
+                    Id = c.Id,
+                    Name = c.Name,
+                    Description = c.Description,
+                    Order = c.Order,
+                    SubjectId = c.SubjectId,
+                    SubjectName = c.Subject.Name,
+                    LevelId = c.LevelId,
+                    LevelName = c.Level.Name,
+                    LessonsCount = c.Lessons.Count(l => l.IsPublished),
+                    QuizzesCount = _db.Quizzes.Count(q => q.ChapterId == c.Id && q.IsActive),
+                    QuestionsCount = _db.Questions.Count(q => q.Quiz.ChapterId == c.Id && q.Quiz.IsActive),
+                })
+                .Where(c => c.LessonsCount > 0 || c.QuizzesCount > 0)
+                .OrderBy(c => c.LevelName).ThenBy(c => c.SubjectName).ThenBy(c => c.Order).ThenBy(c => c.Name)
+                .ToListAsync();
+
+            if (viewer.Student != null)
+            {
+                var progress = await ProgressAsync(viewer.Student.Id, items.Select(i => i.Id));
+                foreach (var item in items)
+                    item.Progress = progress.GetValueOrDefault(item.Id) ?? new ChapterProgressDto { TotalQuestions = item.QuestionsCount };
+            }
+            return Ok(items);
+        }
+
+        // GET /api/chapters/{id} : chapitre, fiches publiées et quiz actifs.
+        [HttpGet("api/chapters/{id:guid}")]
+        public async Task<IActionResult> Get(Guid id)
+        {
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var chapter = await _db.Chapters.AsNoTracking()
+                .Where(c => c.Id == id)
+                .Select(c => new
+                {
+                    c.Id, c.Name, c.Description, c.Order, c.SubjectId, c.LevelId,
+                    SubjectName = c.Subject.Name, LevelName = c.Level.Name,
+                })
+                .FirstOrDefaultAsync();
+            if (chapter == null) return NotFound("Chapitre introuvable.");
+
+            var visible = _access.VisibleLevels(viewer);
+            if (visible != null && !visible.Contains(chapter.LevelId))
+                return StatusCode(StatusCodes.Status403Forbidden, LockedError());
+
+            var lessons = await _db.Lessons.AsNoTracking()
+                .Where(l => l.ChapterId == id && l.IsPublished)
+                .OrderBy(l => l.Order).ThenBy(l => l.Title)
+                .Select(l => new LessonSummaryDto { Id = l.Id, Title = l.Title, Order = l.Order })
+                .ToListAsync();
+
+            var quizzes = await _db.Quizzes.AsNoTracking()
+                .Where(q => q.ChapterId == id && q.IsActive)
+                .OrderBy(q => q.Title.ToLower())
+                .Select(q => new QuizCatalogItem
+                {
+                    Id = q.Id, Title = q.Title, DurationMinutes = q.DurationMinutes, QuestionsCount = q.Questions.Count,
+                    ChapterId = q.ChapterId, ChapterName = q.Chapter!.Name,
+                    SubjectId = q.SubjectId, SubjectName = q.Subject.Name,
+                    LevelId = q.LevelId, LevelName = q.Level.Name, CreatedAt = q.CreatedAt,
+                })
+                .ToListAsync();
+
+            ChapterProgressDto? progress = null;
+            if (viewer.Student != null)
+            {
+                var all = await ProgressAsync(viewer.Student.Id, new[] { id });
+                progress = all.GetValueOrDefault(id) ?? new ChapterProgressDto { TotalQuestions = quizzes.Sum(q => q.QuestionsCount) };
+            }
+
+            return Ok(new
+            {
+                chapter.Id, chapter.Name, chapter.Description, chapter.Order,
+                chapter.SubjectId, chapter.SubjectName, chapter.LevelId, chapter.LevelName,
+                lessons, quizzes, progress,
+            });
+        }
+
+        // GET /api/lessons/{id} : fiche complète, avec les autres fiches du chapitre pour naviguer.
+        [HttpGet("api/lessons/{id:guid}")]
+        public async Task<IActionResult> GetLesson(Guid id)
+        {
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            var lesson = await _db.Lessons.AsNoTracking()
+                .Where(l => l.Id == id && (l.IsPublished || viewer.IsAdmin))
+                .Select(l => new
+                {
+                    l.Id, l.Title, l.Content, l.Order, l.IsPublished, l.UpdatedAt,
+                    ChapterId = l.ChapterId, ChapterName = l.Chapter.Name,
+                    SubjectId = l.Chapter.SubjectId, SubjectName = l.Chapter.Subject.Name,
+                    LevelId = l.Chapter.LevelId, LevelName = l.Chapter.Level.Name,
+                })
+                .FirstOrDefaultAsync();
+            if (lesson == null) return NotFound("Fiche introuvable.");
+
+            var visible = _access.VisibleLevels(viewer);
+            if (visible != null && !visible.Contains(lesson.LevelId))
+                return StatusCode(StatusCodes.Status403Forbidden, LockedError());
+
+            var siblings = await _db.Lessons.AsNoTracking()
+                .Where(l => l.ChapterId == lesson.ChapterId && l.IsPublished)
+                .OrderBy(l => l.Order).ThenBy(l => l.Title)
+                .Select(l => new LessonSummaryDto { Id = l.Id, Title = l.Title, Order = l.Order })
+                .ToListAsync();
+
+            return Ok(new { lesson, siblings });
+        }
+
+        /// <summary>
+        /// Pour chaque chapitre : questions des quiz actifs, questions déjà tentées et questions
+        /// maîtrisées (dernière réponse juste), d'après les réponses enregistrées de l'élève.
+        /// </summary>
+        private async Task<Dictionary<Guid, ChapterProgressDto>> ProgressAsync(Guid studentId, IEnumerable<Guid> chapterIds)
+        {
+            var ids = chapterIds.Distinct().ToList();
+            if (ids.Count == 0) return new();
+
+            var totals = await _db.Questions.AsNoTracking()
+                .Where(q => q.Quiz.IsActive && q.Quiz.ChapterId != null && ids.Contains(q.Quiz.ChapterId!.Value))
+                .GroupBy(q => q.Quiz.ChapterId!.Value)
+                .Select(g => new { ChapterId = g.Key, Count = g.Count() })
+                .ToListAsync();
+
+            var attempts = await (
+                from a in _db.QuestionAttempts.AsNoTracking()
+                where a.StudentId == studentId
+                join q in _db.Questions on a.QuestionId equals q.Id
+                where q.Quiz.IsActive && q.Quiz.ChapterId != null && ids.Contains(q.Quiz.ChapterId!.Value)
+                select new { a.QuestionId, ChapterId = q.Quiz.ChapterId!.Value, a.IsCorrect, a.AnsweredAt }
+            ).ToListAsync();
+
+            var latest = attempts
+                .GroupBy(a => a.QuestionId)
+                .Select(g => g.OrderBy(a => a.AnsweredAt).Last())
+                .GroupBy(a => a.ChapterId)
+                .ToDictionary(g => g.Key, g => (Attempted: g.Count(), Mastered: g.Count(a => a.IsCorrect)));
+
+            return totals.ToDictionary(t => t.ChapterId, t =>
+            {
+                var (attempted, mastered) = latest.GetValueOrDefault(t.ChapterId);
+                return new ChapterProgressDto { TotalQuestions = t.Count, AttemptedQuestions = attempted, MasteredQuestions = mastered };
+            });
+        }
+    }
+}

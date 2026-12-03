@@ -26,6 +26,17 @@ namespace ElearningAPI.Controllers.Admin
             _env = env;
         }
 
+        /// <summary>Le chapitre d'un quiz doit être de la même matière et du même niveau que lui.</summary>
+        private async Task<string?> CheckChapterAsync(Guid? chapterId, Guid subjectId, Guid levelId)
+        {
+            if (chapterId == null) return null;
+            var chapter = await _db.Chapters.AsNoTracking().FirstOrDefaultAsync(c => c.Id == chapterId);
+            if (chapter == null) return "Chapitre introuvable.";
+            if (chapter.SubjectId != subjectId || chapter.LevelId != levelId)
+                return "Le chapitre doit être de la même matière et du même niveau que le quiz.";
+            return null;
+        }
+
         private string QuestionImagesFolder => Path.Combine(_env.ContentRootPath, "Uploads", "QuestionImages");
 
         /// <summary>Supprime le fichier d'un schéma s'il est dans Uploads/QuestionImages et plus utilisé.</summary>
@@ -76,12 +87,17 @@ namespace ElearningAPI.Controllers.Admin
             if (level == null)
                 return BadRequest("Invalid levelId");
 
+            var chapterError = await CheckChapterAsync(dto.ChapterId, dto.SubjectId.Value, dto.LevelId.Value);
+            if (chapterError != null)
+                return BadRequest(chapterError);
+
             var quiz = new Quizzes
             {
                 Title = dto.Title,
                 DurationMinutes = dto.DurationMinutes,
                 SubjectId = dto.SubjectId.Value,
                 LevelId = dto.LevelId.Value,
+                ChapterId = dto.ChapterId,
                 Coefficient = dto.Coefficient,
                 IsActive = true
             };
@@ -310,7 +326,12 @@ namespace ElearningAPI.Controllers.Admin
             if (level == null)
                 return BadRequest("Invalid levelId");
 
+            var chapterError = await CheckChapterAsync(dto.ChapterId, dto.SubjectId, dto.LevelId);
+            if (chapterError != null)
+                return BadRequest(chapterError);
+
             // Mise à jour
+            quiz.ChapterId = dto.ChapterId;
             quiz.Title = dto.Title;
             quiz.DurationMinutes = dto.DurationMinutes;
             quiz.SubjectId = dto.SubjectId;
@@ -359,6 +380,8 @@ namespace ElearningAPI.Controllers.Admin
             public string Subject { get; set; } = "";
             public int DurationMinutes { get; set; } = 10;
             public float Coefficient { get; set; } = 1;
+            /// <summary>Facultatif : nom du chapitre (créé s'il n'existe pas pour cette filière et cette matière).</summary>
+            public string? Chapter { get; set; }
             public List<ImportQuestionDto> Questions { get; set; } = new();
         }
 
@@ -369,8 +392,11 @@ namespace ElearningAPI.Controllers.Admin
             static string Key(string s) => s.Trim().ToLowerInvariant();
             var levels = (await _db.Levels.ToListAsync()).GroupBy(l => Key(l.Name)).ToDictionary(g => g.Key, g => g.First().Id);
             var subjects = (await _db.Subjects.ToListAsync()).GroupBy(x => Key(x.Name)).ToDictionary(g => g.Key, g => g.First().Id);
-            var existing = (await _db.Quizzes.Select(q => new { q.Title, q.LevelId, q.SubjectId }).ToListAsync())
-                .Select(q => (Key(q.Title), q.LevelId, q.SubjectId)).ToHashSet();
+            var existing = (await _db.Quizzes.ToListAsync())
+                .GroupBy(q => (Key(q.Title), q.LevelId, q.SubjectId)).ToDictionary(g => g.Key, g => g.First());
+
+            var chapters = (await _db.Chapters.ToListAsync())
+                .GroupBy(c => (c.LevelId, c.SubjectId, Key(c.Name))).ToDictionary(g => g.Key, g => g.First());
 
             var created = new List<string>();
             var skipped = new List<string>();
@@ -380,7 +406,27 @@ namespace ElearningAPI.Controllers.Admin
                 if (string.IsNullOrWhiteSpace(dto.Title)) { skipped.Add("(sans titre) : titre manquant"); continue; }
                 if (!levels.TryGetValue(Key(dto.Level), out var levelId)) { skipped.Add($"{label} : filière introuvable"); continue; }
                 if (!subjects.TryGetValue(Key(dto.Subject), out var subjectId)) { skipped.Add($"{label} : matière introuvable"); continue; }
-                if (existing.Contains((Key(dto.Title), levelId, subjectId))) { skipped.Add($"{label} : déjà présent"); continue; }
+                Chapter? chapter = null;
+                if (!string.IsNullOrWhiteSpace(dto.Chapter))
+                {
+                    var chapterName = dto.Chapter.Trim();
+                    if (chapterName.Length > 150) { skipped.Add($"{label} : nom de chapitre trop long"); continue; }
+                    if (!chapters.TryGetValue((levelId, subjectId, Key(chapterName)), out chapter))
+                    {
+                        var nextOrder = chapters.Values.Where(c => c.LevelId == levelId && c.SubjectId == subjectId).Select(c => c.Order).DefaultIfEmpty(0).Max() + 1;
+                        chapter = new Chapter { Name = chapterName, LevelId = levelId, SubjectId = subjectId, Order = nextOrder };
+                        _db.Chapters.Add(chapter);
+                        chapters[(levelId, subjectId, Key(chapterName))] = chapter;
+                    }
+                }
+
+                if (existing.TryGetValue((Key(dto.Title), levelId, subjectId), out var present))
+                {
+                    // Quiz déjà là : on ne le recrée pas, mais on le range dans son chapitre s'il n'en a pas.
+                    if (chapter != null && present.ChapterId == null) { present.Chapter = chapter; skipped.Add($"{label} : déjà présent (rangé dans « {chapter.Name} »)"); }
+                    else skipped.Add($"{label} : déjà présent");
+                    continue;
+                }
                 if (dto.Questions.Count == 0) { skipped.Add($"{label} : aucune question"); continue; }
                 var fields = dto.Questions.Select(q => new QuestionRules.Fields
                 {
@@ -392,6 +438,7 @@ namespace ElearningAPI.Controllers.Admin
 
                 var quiz = new Quizzes
                 {
+                    Chapter = chapter,
                     Title = dto.Title.Trim(),
                     DurationMinutes = Math.Clamp(dto.DurationMinutes, 1, 300),
                     LevelId = levelId,
@@ -417,7 +464,7 @@ namespace ElearningAPI.Controllers.Admin
                     });
                 }
                 _db.Quizzes.Add(quiz);
-                existing.Add((Key(quiz.Title), levelId, subjectId));
+                existing[(Key(quiz.Title), levelId, subjectId)] = quiz;
                 created.Add(label);
             }
             await _db.SaveChangesAsync();

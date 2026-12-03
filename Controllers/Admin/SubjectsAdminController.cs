@@ -86,6 +86,8 @@ namespace ElearningAPI.Controllers.Admin
             if (subject == null)
                 return NotFound("Subject not found.");
 
+            // Les chapitres (et leurs fiches) de cette matière partent avec elle.
+            _db.Chapters.RemoveRange(await _db.Chapters.Where(c => c.SubjectId == id).ToListAsync());
             _db.Subjects.Remove(subject);
             await _db.SaveChangesAsync();
 

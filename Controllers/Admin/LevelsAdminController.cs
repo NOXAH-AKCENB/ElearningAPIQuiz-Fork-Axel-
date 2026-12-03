@@ -87,6 +87,8 @@ namespace ElearningAPI.Controllers.Admin
             if (level == null)
                 return NotFound("Level not found.");
 
+            // Les chapitres (et leurs fiches) de ce niveau partent avec lui.
+            _db.Chapters.RemoveRange(await _db.Chapters.Where(c => c.LevelId == id).ToListAsync());
             _db.Levels.Remove(level);
             await _db.SaveChangesAsync();
 

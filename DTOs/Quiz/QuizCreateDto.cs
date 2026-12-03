@@ -13,6 +13,7 @@ namespace ElearningAPI.DTOs.Quiz
         public int DurationMinutes { get; set; }
         public Guid? SubjectId { get; set; }
         public Guid? LevelId { get; set; }
+        public Guid? ChapterId { get; set; }
         public float Coefficient { get; set; }
     }
 }

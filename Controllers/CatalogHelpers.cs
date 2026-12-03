@@ -32,6 +32,8 @@ namespace ElearningAPI.Controllers
         public string Title { get; set; } = default!;
         public int DurationMinutes { get; set; }
         public int QuestionsCount { get; set; }
+        public Guid? ChapterId { get; set; }
+        public string? ChapterName { get; set; }
         public Guid SubjectId { get; set; }
         public string SubjectName { get; set; } = default!;
         public Guid LevelId { get; set; }

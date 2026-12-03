@@ -64,6 +64,8 @@ namespace ElearningAPI.Controllers
                     Title = q.Title,
                     DurationMinutes = q.DurationMinutes,
                     QuestionsCount = q.Questions.Count,
+                    ChapterId = q.ChapterId,
+                    ChapterName = q.Chapter != null ? q.Chapter.Name : null,
                     SubjectId = q.SubjectId,
                     SubjectName = q.Subject.Name,
                     LevelId = q.LevelId,
@@ -416,6 +418,7 @@ namespace ElearningAPI.Controllers
                     q.DurationMinutes,
                     q.IsActive,
                     q.CreatedAt,
+                    q.ChapterId,
                     LevelId = q.LevelId,
                     SubjectId = q.SubjectId,
                     QuestionsCount = q.Questions.Count
