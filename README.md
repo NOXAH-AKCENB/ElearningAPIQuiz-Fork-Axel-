@@ -149,3 +149,13 @@ Supprimer un quiz le retire des examens ; supprimer un examen supprime ses compo
 | `GET /api/push/key`, `POST /api/push/subscribe`, `POST /api/push/unsubscribe` | Web Push (VAPID). Les clés sont générées au premier appel et stockées en base (`AppSettings`) ; on peut les imposer avec `Push__PublicKey` / `Push__PrivateKey`, et `Push__Subject` (`mailto:…`). |
 
 `ReminderService` (service d'arrière-plan) envoie « Tu n'as pas révisé depuis 3 jours » aux élèves inactifs (aucun quiz, réponse ni épreuve ouverte) : notification push, ou e-mail s'il n'a aucun appareil abonné. Au plus un rappel tous les 3 jours, jamais entre 20 h et 6 h UTC. Réglages : `Reminders__Enabled`, `Reminders__InactiveDays`, `Reminders__IntervalMinutes`, `Reminders__QuietStartHour`, `Reminders__QuietEndHour`.
+
+## Contenus populaires, offre établissement, système anglophone (phase 6)
+
+**Contenus populaires** — `GET /api/admin/stats/popular?days=30&top=10` : épreuves les plus consultées, quiz les plus joués (élèves inscrits uniquement) et fiches de cours les plus lues (table `ContentView`).
+
+**Offre établissement** — `Institution` (code à 8 caractères, nombre de places, date de fin, classes couvertes). Admin : `api/admin/institutions` (CRUD, `regenerate-code`, `members`, retrait d'un élève). Élève : `GET api/institution/me`, `POST api/institution/join {code}`, `POST api/institution/leave`. Rejoindre crée un abonnement `source = "institution"` par classe couverte, valable jusqu'à la fin du contrat ; quitter ou fin de contrat le retire.
+
+**Système anglophone (GCE)** — `Level.System` (`fr`/`en`). Types d'examen `GceOLevel` (Form 1–5) et `GceALevel` (Lower/Upper Sixth, détectés par le nom contenant « Sixth »). Pas de moyenne ni de coefficient : une note par matière, un examen est réussi avec au moins `MinPasses` matières réussies (4 en O Level, 2 en A Level par défaut). Barèmes **indicatifs, à confirmer** : O Level A≥75, B≥60, C≥50 (réussite A–C), D≥40, E≥30, U ; A Level A≥80, B≥70, C≥60, D≥50, E≥40 (réussite A–E), O≥30, F. Les quiz des classes anglophones renvoient `grade`. `Student.Language` (`fr`/`en`) via `PUT /api/preferences {language}` (rappels en anglais).
+
+**Matières par série** — `SerieSubject` : une série peut déclarer ses matières (`subjectIds` à la création/modification, `subjects` dans l'import de séries). Sans matière déclarée, la série n'est pas restreinte. Les quiz/épreuves/chapitres/examens d'une série n'acceptent que ses matières ; `GET /api/subjects` ne renvoie à un élève que celles de sa série.
