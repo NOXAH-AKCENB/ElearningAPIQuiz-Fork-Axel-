@@ -137,3 +137,15 @@ Règles : un quiz n'apparaît qu'une fois et une seule épreuve par matière ; l
 (et de la série ou communs). Une fois des compositions enregistrées, seuls les coefficients peuvent changer. Les quiz
 d'un examen suivent les règles d'accès habituelles (pack découverte : chaque épreuve consomme un quiz gratuit).
 Supprimer un quiz le retire des examens ; supprimer un examen supprime ses compositions (pas les scores des quiz).
+
+## Motivation et rappels (phase 5)
+
+| Route | Rôle |
+|---|---|
+| `GET /api/badges` | Catalogue de 12 badges et date de déblocage (évalués après un quiz, un examen blanc ou à l'ouverture de la page). `POST /api/Quiz/finish` renvoie `newBadges`. |
+| `GET /api/leaderboard?period=week\|all&scope=level\|serie` | Classement de la classe (ou de la série) : jusqu'à 10 points par quiz (meilleur score). Top 20 + rang de l'élève. Les élèves qui ont refusé d'apparaître sont masqués. |
+| `GET /api/exam-events` | Prochaines dates d'examen de la classe (compte à rebours). CRUD admin : `/api/admin/exam-events`. Aucune date n'est préremplie. |
+| `GET/PUT /api/preferences` | `remindersEnabled`, `showInLeaderboard` (activés par défaut). |
+| `GET /api/push/key`, `POST /api/push/subscribe`, `POST /api/push/unsubscribe` | Web Push (VAPID). Les clés sont générées au premier appel et stockées en base (`AppSettings`) ; on peut les imposer avec `Push__PublicKey` / `Push__PrivateKey`, et `Push__Subject` (`mailto:…`). |
+
+`ReminderService` (service d'arrière-plan) envoie « Tu n'as pas révisé depuis 3 jours » aux élèves inactifs (aucun quiz, réponse ni épreuve ouverte) : notification push, ou e-mail s'il n'a aucun appareil abonné. Au plus un rappel tous les 3 jours, jamais entre 20 h et 6 h UTC. Réglages : `Reminders__Enabled`, `Reminders__InactiveDays`, `Reminders__IntervalMinutes`, `Reminders__QuietStartHour`, `Reminders__QuietEndHour`.
