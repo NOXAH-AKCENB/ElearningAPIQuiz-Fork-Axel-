@@ -113,6 +113,44 @@ namespace ElearningAPI.Controllers.Admin
             return Ok(new { inst.JoinCode });
         }
 
+        /// <summary>Tableau de bord d'un établissement : activité de ses élèves sur la période, quiz les plus difficiles.</summary>
+        [HttpGet("{id:guid}/dashboard")]
+        public async Task<IActionResult> Dashboard(Guid id, [FromQuery] int days = 30)
+        {
+            days = Math.Clamp(days, 1, 365);
+            if (!await _db.Institutions.AnyAsync(i => i.Id == id)) return NotFound("Établissement introuvable.");
+            var since = DateTime.UtcNow.AddDays(-days);
+            var members = await _db.Students.AsNoTracking().Where(s => s.InstitutionId == id)
+                .Select(s => new { s.Id, s.Name }).ToListAsync();
+            var ids = members.Select(m => m.Id).ToList();
+            var scores = await _db.Scores.AsNoTracking().Where(x => ids.Contains(x.StudentId) && x.TakenAt >= since)
+                .Select(x => new { x.StudentId, x.QuizId, x.Value, x.TakenAt, Title = x.Quiz.Title, Subject = x.Quiz.Subject.Name }).ToListAsync();
+            var perStudent = members.Select(m =>
+            {
+                var mine = scores.Where(x => x.StudentId == m.Id).ToList();
+                return new
+                {
+                    m.Id, m.Name, quizzes = mine.Count,
+                    average = mine.Count > 0 ? Math.Round(mine.Average(x => x.Value), 1) : (double?)null,
+                    lastActivity = mine.Count > 0 ? mine.Max(x => x.TakenAt) : (DateTime?)null,
+                };
+            }).OrderByDescending(x => x.quizzes).ThenBy(x => x.Name).ToList();
+            var hardest = scores.GroupBy(x => x.QuizId).Where(g => g.Count() >= 3)
+                .Select(g => new { title = g.First().Title, subject = g.First().Subject, plays = g.Count(), average = Math.Round(g.Average(x => x.Value), 1) })
+                .OrderBy(x => x.average).Take(5).ToList();
+            var bySubject = scores.GroupBy(x => x.Subject)
+                .Select(g => new { subject = g.Key, plays = g.Count(), average = Math.Round(g.Average(x => x.Value), 1) })
+                .OrderBy(x => x.average).ToList();
+            return Ok(new
+            {
+                days, members = members.Count,
+                activeStudents = perStudent.Count(x => x.quizzes > 0),
+                quizzes = scores.Count,
+                average = scores.Count > 0 ? Math.Round(scores.Average(x => x.Value), 1) : (double?)null,
+                students = perStudent, hardest, bySubject,
+            });
+        }
+
         [HttpGet("{id:guid}/members")]
         public async Task<IActionResult> Members(Guid id) =>
             Ok(await _db.Students.AsNoTracking().Where(s => s.InstitutionId == id).OrderBy(s => s.Name)
