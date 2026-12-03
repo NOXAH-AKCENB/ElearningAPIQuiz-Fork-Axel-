@@ -20,6 +20,8 @@ namespace ElearningAPI.Controllers.Admin
             _db = db;
         }
 
+        private static string CleanSystem(string? s) => s == "fr" || s == "en" ? s : "";
+
         // CREATE
         [HttpPost]
         public async Task<IActionResult> CreateSubject(CreateSubjectDto dto)
@@ -28,7 +30,8 @@ namespace ElearningAPI.Controllers.Admin
             {
                 Id = Guid.NewGuid(),
                 Name = dto.Name,
-                Description = dto.Description
+                Description = dto.Description,
+                System = CleanSystem(dto.System)
             };
 
             _db.Subjects.Add(subject);
@@ -73,6 +76,7 @@ namespace ElearningAPI.Controllers.Admin
 
             subject.Name = dto.Name;
             subject.Description = dto.Description;
+            if (dto.System != null) subject.System = CleanSystem(dto.System);
 
             await _db.SaveChangesAsync();
             return Ok(subject);

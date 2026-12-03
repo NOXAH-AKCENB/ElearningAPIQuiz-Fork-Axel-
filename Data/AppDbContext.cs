@@ -171,6 +171,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Student>().HasIndex(s => s.InstitutionId);
         modelBuilder.Entity<Student>().Property(s => s.Language).HasMaxLength(2).HasDefaultValue("fr");
         modelBuilder.Entity<Level>().Property(l => l.System).HasMaxLength(2).HasDefaultValue(Level.SystemFr);
+        modelBuilder.Entity<Subject>().Property(s => s.System).HasMaxLength(2).HasDefaultValue("");
         modelBuilder.Entity<MockExam>().Property(e => e.MinPasses).HasDefaultValue(4);
         modelBuilder.Entity<StudentBadge>(e =>
         {
