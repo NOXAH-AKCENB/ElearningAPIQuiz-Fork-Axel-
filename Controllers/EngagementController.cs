@@ -111,6 +111,8 @@ namespace ElearningAPI.Controllers
         {
             public bool? RemindersEnabled { get; set; }
             public bool? ShowInLeaderboard { get; set; }
+            /// <summary>« fr » ou « en ».</summary>
+            public string? Language { get; set; }
         }
 
         [HttpGet("api/preferences")]
@@ -121,7 +123,7 @@ namespace ElearningAPI.Controllers
             var s = await _db.Students.AsNoTracking().FirstAsync(x => x.Id == id);
             return Ok(new
             {
-                s.RemindersEnabled, s.ShowInLeaderboard,
+                s.RemindersEnabled, s.ShowInLeaderboard, s.Language,
                 pushDevices = await _db.PushSubscriptions.CountAsync(p => p.UserId == id),
                 hasEmail = !string.IsNullOrWhiteSpace(s.Email),
             });
@@ -134,8 +136,9 @@ namespace ElearningAPI.Controllers
             var s = await _db.Students.FirstAsync(x => x.Id == User.GetUserId()!.Value);
             if (dto.RemindersEnabled.HasValue) s.RemindersEnabled = dto.RemindersEnabled.Value;
             if (dto.ShowInLeaderboard.HasValue) s.ShowInLeaderboard = dto.ShowInLeaderboard.Value;
+            if (dto.Language is "fr" or "en") s.Language = dto.Language;
             await _db.SaveChangesAsync();
-            return Ok(new { s.RemindersEnabled, s.ShowInLeaderboard });
+            return Ok(new { s.RemindersEnabled, s.ShowInLeaderboard, s.Language });
         }
 
         public class SubscribeDto

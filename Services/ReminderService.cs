@@ -57,8 +57,9 @@ namespace ElearningAPI.Services
             foreach (var s in candidates)
             {
                 var first = string.IsNullOrWhiteSpace(s.FirstName) ? s.Name.Split(' ')[0] : s.FirstName;
-                var title = "Topzenou : on révise ?";
-                var body = $"{first}, tu n'as pas révisé depuis {days} jours. Un petit quiz de 5 minutes ?";
+                var en = s.Language == "en";
+                var title = en ? "Topzenou: time to study?" : "Topzenou : on révise ?";
+                var body = en ? $"{first}, you haven't studied for {days} days. How about a quick 5-minute quiz?" : $"{first}, tu n'as pas révisé depuis {days} jours. Un petit quiz de 5 minutes ?";
                 var delivered = await push.SendAsync(s.Id, title, body, "/app");
                 if (delivered == 0 && !string.IsNullOrWhiteSpace(s.Email))
                 {

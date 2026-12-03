@@ -1,5 +1,6 @@
 using ElearningAPI.Helpers;
 using ElearningAPI.Models.Exams;
+using ElearningAPI.Models.School;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +32,8 @@ namespace ElearningAPI.Controllers.Admin
             public Guid LevelId { get; set; }
             public Guid? SerieId { get; set; }
             public float PassMark { get; set; } = 10;
+            /// <summary>Examens GCE : matières à réussir (par défaut 4 en O Level, 2 en A Level).</summary>
+            public int? MinPasses { get; set; }
             public bool IsActive { get; set; } = true;
             public List<PartDto> Parts { get; set; } = new();
         }
@@ -50,6 +53,7 @@ namespace ElearningAPI.Controllers.Admin
             public string Level { get; set; } = "";
             public string? Serie { get; set; }
             public float PassMark { get; set; } = 10;
+            public int? MinPasses { get; set; }
             public List<ImportPartDto> Parts { get; set; } = new();
         }
 
@@ -61,7 +65,13 @@ namespace ElearningAPI.Controllers.Admin
             if ((dto.Description?.Trim().Length ?? 0) > 500) return "La description est trop longue (500 caractères maximum).";
             if (!Enum.IsDefined(typeof(ExamType), dto.ExamType)) return "Type d'examen inconnu.";
             if (dto.PassMark is < 0 or > 20) return "La barre d'admission doit être comprise entre 0 et 20.";
-            if (!await _db.Levels.AnyAsync(l => l.Id == dto.LevelId)) return "Classe introuvable.";
+            var levelSystem = await _db.Levels.Where(l => l.Id == dto.LevelId).Select(l => l.System).FirstOrDefaultAsync();
+            if (levelSystem == null) return "Classe introuvable.";
+            var type = (ExamType)dto.ExamType;
+            if (ExamRules.IsGce(type) && levelSystem != Level.SystemEn) return "Un examen GCE doit porter sur une classe du système anglophone.";
+            if (!ExamRules.IsGce(type) && type != ExamType.Autre && levelSystem == Level.SystemEn) return "Pour une classe anglophone, choisis GCE Ordinary Level, GCE Advanced Level ou Autre.";
+            if (ExamRules.IsGce(type) && dto.MinPasses is < 1 or > MaxParts) return $"Le nombre de matières à réussir doit être compris entre 1 et {MaxParts}.";
+            if (ExamRules.IsGce(type) && (dto.MinPasses ?? ExamRules.DefaultMinPasses(type)) > dto.Parts.Count) return "Le nombre de matières à réussir dépasse le nombre d'épreuves.";
             var serieError = await SerieRules.CheckContentAsync(_db, dto.SerieId, dto.LevelId);
             if (serieError != null) return serieError;
             var lower = title.ToLower();
@@ -95,7 +105,7 @@ namespace ElearningAPI.Controllers.Admin
         {
             e.Id, e.Title, e.Description,
             examType = (int)e.ExamType, examTypeLabel = ExamRules.TypeLabel(e.ExamType),
-            e.LevelId, e.SerieId, e.PassMark, e.IsActive, e.CreatedAt,
+            e.LevelId, e.SerieId, e.PassMark, e.MinPasses, scheme = ExamRules.IsGce(e.ExamType) ? "gce" : "average", e.IsActive, e.CreatedAt,
         };
 
         [HttpGet]
@@ -149,6 +159,7 @@ namespace ElearningAPI.Controllers.Admin
                 LevelId = dto.LevelId,
                 SerieId = dto.SerieId,
                 PassMark = dto.PassMark,
+                MinPasses = dto.MinPasses ?? ExamRules.DefaultMinPasses((ExamType)dto.ExamType),
                 IsActive = dto.IsActive,
             };
             _db.MockExams.Add(exam);
@@ -159,10 +170,11 @@ namespace ElearningAPI.Controllers.Admin
 
         private void AddParts(MockExam exam, List<PartDto> parts)
         {
+            var gce = ExamRules.IsGce(exam.ExamType); // GCE : pas de coefficients, toutes les matières comptent pour 1
             for (var i = 0; i < parts.Count; i++)
             {
                 // Ajout explicite (clé déjà générée : sinon EF prendrait la ligne pour une ligne existante).
-                var part = new MockExamPart { MockExamId = exam.Id, QuizId = parts[i].QuizId, Coefficient = parts[i].Coefficient, Order = i + 1 };
+                var part = new MockExamPart { MockExamId = exam.Id, QuizId = parts[i].QuizId, Coefficient = gce ? 1 : parts[i].Coefficient, Order = i + 1 };
                 _db.MockExamParts.Add(part);
             }
         }
@@ -186,6 +198,7 @@ namespace ElearningAPI.Controllers.Admin
             exam.LevelId = dto.LevelId;
             exam.SerieId = dto.SerieId;
             exam.PassMark = dto.PassMark;
+            exam.MinPasses = dto.MinPasses ?? ExamRules.DefaultMinPasses(exam.ExamType);
             exam.IsActive = dto.IsActive;
 
             if (sameQuizzes)
@@ -193,7 +206,7 @@ namespace ElearningAPI.Controllers.Admin
                 for (var i = 0; i < dto.Parts.Count; i++)
                 {
                     var part = exam.Parts.First(p => p.QuizId == dto.Parts[i].QuizId);
-                    part.Coefficient = dto.Parts[i].Coefficient;
+                    part.Coefficient = ExamRules.IsGce(exam.ExamType) ? 1 : dto.Parts[i].Coefficient;
                     part.Order = i + 1;
                 }
             }
@@ -252,7 +265,7 @@ namespace ElearningAPI.Controllers.Admin
                 if (missing != null) { skipped.Add($"{label} : quiz introuvable « {missing.Quiz} »"); continue; }
                 parts.AddRange(dto.Parts.Select(p => new PartDto { QuizId = quizzes[(levelId, Key(p.Quiz))], Coefficient = p.Coefficient }));
 
-                var examDto = new ExamDto { Title = dto.Title, Description = dto.Description, ExamType = dto.ExamType, LevelId = levelId, SerieId = serieId, PassMark = dto.PassMark, Parts = parts };
+                var examDto = new ExamDto { Title = dto.Title, Description = dto.Description, ExamType = dto.ExamType, LevelId = levelId, SerieId = serieId, PassMark = dto.PassMark, MinPasses = dto.MinPasses, Parts = parts };
                 var error = await ValidateAsync(examDto, null);
                 if (error != null) { skipped.Add($"{label} : {error}"); continue; }
 
@@ -260,6 +273,7 @@ namespace ElearningAPI.Controllers.Admin
                 {
                     Title = dto.Title.Trim(), Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
                     ExamType = (ExamType)dto.ExamType, LevelId = levelId, SerieId = serieId, PassMark = dto.PassMark,
+                    MinPasses = dto.MinPasses ?? ExamRules.DefaultMinPasses((ExamType)dto.ExamType),
                 };
                 _db.MockExams.Add(exam);
                 AddParts(exam, parts);

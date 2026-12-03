@@ -29,7 +29,8 @@ namespace ElearningAPI.Controllers.Admin
                 Id = Guid.NewGuid(),
                 Name = dto.Name,
                 Description = dto.Description,
-                Order = dto.Order
+                Order = dto.Order,
+                System = dto.System == Level.SystemEn ? Level.SystemEn : Level.SystemFr,
             };
 
             _db.Levels.Add(level);
@@ -75,6 +76,7 @@ namespace ElearningAPI.Controllers.Admin
             level.Name = dto.Name;
             level.Description = dto.Description;
             level.Order = dto.Order;
+            if (!string.IsNullOrEmpty(dto.System)) level.System = dto.System == Level.SystemEn ? Level.SystemEn : Level.SystemFr;
 
             await _db.SaveChangesAsync();
             return Ok(level);

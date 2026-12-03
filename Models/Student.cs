@@ -41,6 +41,9 @@ public class Student
     public bool RemindersEnabled { get; set; } = true;
     public DateTime? LastReminderAt { get; set; }
 
+    // PHASE 6 : langue de l'interface et des messages (« fr » ou « en »).
+    public string Language { get; set; } = "fr";
+
     // PHASE 6 : offre établissement (abonnement offert par l'école).
     public Guid? InstitutionId { get; set; }
 

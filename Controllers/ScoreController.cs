@@ -97,6 +97,7 @@ namespace ElearningAPI.Controllers
                 subjectName = score.Quiz.Subject.Name,
                 levelName = score.Quiz.Level.Name,
                 score = score.Value,
+                grade = ElearningAPI.Helpers.ExamRules.GradeFor(score.Quiz.Level, score.Value),
                 timeUsedMinutes = score.TimeUsedMinutes,
                 takenAt = score.TakenAt,
                 correctAnswers = corrections.Count(c => c.IsCorrect),

@@ -162,6 +162,9 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.ViewedAt);
         });
         modelBuilder.Entity<Student>().HasIndex(s => s.InstitutionId);
+        modelBuilder.Entity<Student>().Property(s => s.Language).HasMaxLength(2).HasDefaultValue("fr");
+        modelBuilder.Entity<Level>().Property(l => l.System).HasMaxLength(2).HasDefaultValue(Level.SystemFr);
+        modelBuilder.Entity<MockExam>().Property(e => e.MinPasses).HasDefaultValue(4);
         modelBuilder.Entity<StudentBadge>(e =>
         {
             e.Property(x => x.Code).HasMaxLength(40);

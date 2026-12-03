@@ -89,7 +89,7 @@ namespace ElearningAPI.Services
             }
             if (!owned.Contains("chapter_master") && await HasMasteredChapterAsync(studentId)) earned.Add("chapter_master");
             if (await _db.MockExamAttempts.AnyAsync(a => a.StudentId == studentId && a.FinishedAt != null)) earned.Add("exam_taker");
-            if (await _db.MockExamAttempts.AnyAsync(a => a.StudentId == studentId && a.FinishedAt != null && a.Average20 >= a.MockExam.PassMark)) earned.Add("exam_pass");
+            if (await _db.MockExamAttempts.AnyAsync(a => a.StudentId == studentId && a.FinishedAt != null && (a.MockExam.ExamType == ElearningAPI.Models.Exams.ExamType.GceOLevel || a.MockExam.ExamType == ElearningAPI.Models.Exams.ExamType.GceALevel ? a.Passes >= a.MockExam.MinPasses : a.Average20 >= a.MockExam.PassMark))) earned.Add("exam_pass");
             if (await _db.Students.AnyAsync(s => s.ReferredById == studentId)) earned.Add("ambassador");
 
             var fresh = Catalog.Where(b => earned.Contains(b.Code) && !owned.Contains(b.Code)).ToList();

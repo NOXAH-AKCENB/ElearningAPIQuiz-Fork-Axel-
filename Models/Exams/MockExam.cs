@@ -9,6 +9,10 @@ namespace ElearningAPI.Models.Exams
         Probatoire = 1,
         Baccalaureat = 2,
         Autre = 3,
+        /// <summary>GCE Ordinary Level (Form 5) : notes A–U par matière, pas de moyenne.</summary>
+        GceOLevel = 4,
+        /// <summary>GCE Advanced Level (Upper Sixth) : notes A–F par matière, pas de moyenne.</summary>
+        GceALevel = 5,
     }
 
     /// <summary>
@@ -30,6 +34,8 @@ namespace ElearningAPI.Models.Exams
 
         /// <summary>Moyenne (sur 20) à atteindre pour être admis.</summary>
         public float PassMark { get; set; } = 10;
+        /// <summary>Examens GCE : nombre minimal de matières réussies pour être admis (4 en O Level, 2 en A Level par défaut).</summary>
+        public int MinPasses { get; set; } = 4;
         public bool IsActive { get; set; } = true;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
@@ -60,6 +66,8 @@ namespace ElearningAPI.Models.Exams
         public DateTime? FinishedAt { get; set; }
         /// <summary>Moyenne générale sur 20 (épreuves non composées = 0), calculée à la fin.</summary>
         public float? Average20 { get; set; }
+        /// <summary>Examens GCE : nombre de matières réussies, calculé à la fin.</summary>
+        public int? Passes { get; set; }
 
         public List<MockExamPartResult> Results { get; set; } = new();
     }

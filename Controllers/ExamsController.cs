@@ -57,12 +57,12 @@ namespace ElearningAPI.Controllers
                 var ids = exams.Select(x => x.Exam.Id).ToList();
                 var attempts = await _db.MockExamAttempts.AsNoTracking()
                     .Where(a => a.StudentId == viewer.Student.Id && ids.Contains(a.MockExamId) && a.FinishedAt != null)
-                    .Select(a => new { a.MockExamId, a.Average20, a.FinishedAt })
+                    .Select(a => new { a.MockExamId, a.Average20, a.Passes, a.FinishedAt })
                     .ToListAsync();
                 foreach (var g in attempts.GroupBy(a => a.MockExamId))
                 {
                     var best = g.OrderByDescending(a => a.Average20).First();
-                    bests[g.Key] = new { average20 = best.Average20, attempts = g.Count() };
+                    bests[g.Key] = new { average20 = best.Average20, passes = g.Max(a => a.Passes), attempts = g.Count() };
                 }
             }
 
@@ -71,6 +71,7 @@ namespace ElearningAPI.Controllers
                 x.Exam.Id, x.Exam.Title, x.Exam.Description,
                 examType = (int)x.Exam.ExamType, examTypeLabel = ExamRules.TypeLabel(x.Exam.ExamType),
                 x.Exam.LevelId, levelName = x.LevelName, x.Exam.SerieId, serieName = x.SerieName,
+                scheme = ExamRules.IsGce(x.Exam.ExamType) ? "gce" : "average", x.Exam.MinPasses,
                 x.Exam.PassMark, partsCount = x.Parts, totalMinutes = x.Minutes, totalCoefficient = x.Coefficient,
                 best = bests.GetValueOrDefault(x.Exam.Id),
             }));
@@ -114,12 +115,13 @@ namespace ElearningAPI.Controllers
                 var rows = await _db.MockExamAttempts.AsNoTracking()
                     .Where(a => a.StudentId == viewer.Student.Id && a.MockExamId == id)
                     .OrderByDescending(a => a.StartedAt)
-                    .Select(a => new { a.Id, a.StartedAt, a.FinishedAt, a.Average20, done = a.Results.Count })
+                    .Select(a => new { a.Id, a.StartedAt, a.FinishedAt, a.Average20, a.Passes, done = a.Results.Count })
                     .Take(10).ToListAsync();
                 attempts = rows.Select(a => (object)new
                 {
                     a.Id, a.StartedAt, a.FinishedAt, a.Average20, partsDone = a.done,
-                    passed = a.Average20 != null && a.Average20 >= exam.PassMark,
+                    a.Passes,
+                    passed = ExamRules.IsGce(exam.ExamType) ? a.Passes != null && a.Passes >= exam.MinPasses : a.Average20 != null && a.Average20 >= exam.PassMark,
                 }).ToArray();
             }
 
@@ -128,6 +130,7 @@ namespace ElearningAPI.Controllers
                 exam.Id, exam.Title, exam.Description,
                 examType = (int)exam.ExamType, examTypeLabel = ExamRules.TypeLabel(exam.ExamType),
                 exam.LevelId, levelName = exam.Level.Name, exam.SerieId, serieName = exam.Serie?.Name,
+                scheme = ExamRules.IsGce(exam.ExamType) ? "gce" : "average", exam.MinPasses,
                 exam.PassMark,
                 totalMinutes = exam.Parts.Sum(p => p.Quiz.DurationMinutes),
                 totalCoefficient = exam.Parts.Sum(p => p.Coefficient),
@@ -195,9 +198,12 @@ namespace ElearningAPI.Controllers
                 .Include(e => e.Parts).ThenInclude(p => p.Quiz).ThenInclude(q => q.Questions)
                 .FirstAsync(e => e.Id == attempt.MockExamId);
             var results = attempt.Results.ToDictionary(r => r.PartId);
+            var gce = ExamRules.IsGce(exam.ExamType);
+            var advanced = ExamRules.IsAdvanced(exam.ExamType);
             var parts = exam.Parts.OrderBy(p => p.Order).ThenBy(p => p.Quiz.Subject.Name).Select(p => new
             {
                 partId = p.Id, quizId = p.QuizId, quizTitle = p.Quiz.Title,
+                grade = gce && results.TryGetValue(p.Id, out var rg) ? ExamRules.GceGrade(rg.Score20 * 5, advanced) : null,
                 subjectName = p.Quiz.Subject.Name, coefficient = p.Coefficient,
                 durationMinutes = p.Quiz.DurationMinutes, questionsCount = p.Quiz.Questions.Count,
                 done = results.ContainsKey(p.Id),
@@ -214,8 +220,11 @@ namespace ElearningAPI.Controllers
                 levelName = exam.Level.Name, serieName = exam.Serie?.Name, exam.PassMark,
                 attempt.StartedAt, attempt.FinishedAt, finished,
                 average20 = average, provisional = !finished,
-                passed = finished && average >= exam.PassMark,
-                mention = finished ? ExamRules.Mention(average, exam.PassMark) : null,
+                scheme = gce ? "gce" : "average",
+                passes = gce ? (attempt.Passes ?? ExamRules.CountPasses(exam.ExamType, results.Values.Select(v => v.Score20))) : (int?)null,
+                exam.MinPasses,
+                passed = finished && (gce ? (attempt.Passes ?? 0) >= exam.MinPasses : average >= exam.PassMark),
+                mention = finished && !gce ? ExamRules.Mention(average, exam.PassMark) : null,
                 partsDone = results.Count, partsCount = exam.Parts.Count,
                 totalCoefficient = exam.Parts.Sum(p => p.Coefficient),
                 parts,
@@ -232,6 +241,8 @@ namespace ElearningAPI.Controllers
             var parts = await db.MockExamParts.AsNoTracking().Where(p => p.MockExamId == attempt.MockExamId).ToListAsync();
             var byPart = attempt.Results.ToDictionary(r => r.PartId);
             attempt.Average20 = ExamRules.Average20(parts.Select(p => (p.Coefficient, byPart.TryGetValue(p.Id, out var r) ? (float?)r.Score20 : null)));
+            var type = await db.MockExams.AsNoTracking().Where(e => e.Id == attempt.MockExamId).Select(e => e.ExamType).FirstAsync();
+            if (ExamRules.IsGce(type)) attempt.Passes = ExamRules.CountPasses(type, attempt.Results.Select(r => r.Score20));
             attempt.FinishedAt = DateTime.UtcNow;
         }
 

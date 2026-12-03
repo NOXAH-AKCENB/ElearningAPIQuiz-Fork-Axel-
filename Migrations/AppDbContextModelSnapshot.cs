@@ -482,6 +482,11 @@ namespace ElearningAPI.Migrations
                     b.Property<Guid>("LevelId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("MinPasses")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(4);
+
                     b.Property<float>("PassMark")
                         .HasColumnType("REAL");
 
@@ -517,6 +522,9 @@ namespace ElearningAPI.Migrations
 
                     b.Property<Guid>("MockExamId")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("Passes")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("TEXT");
@@ -1015,6 +1023,13 @@ namespace ElearningAPI.Migrations
                     b.Property<int>("Order")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("System")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(2)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("fr");
+
                     b.HasKey("Id");
 
                     b.ToTable("Levels");
@@ -1196,6 +1211,13 @@ namespace ElearningAPI.Migrations
 
                     b.Property<bool>("IsMember")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(2)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("fr");
 
                     b.Property<DateTime?>("LastActivityAt")
                         .HasColumnType("TEXT");

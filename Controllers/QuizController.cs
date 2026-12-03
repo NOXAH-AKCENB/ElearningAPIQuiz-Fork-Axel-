@@ -224,6 +224,7 @@ namespace ElearningAPI.Controllers
         {
             var quiz = await _db.Quizzes
                 .Include(q => q.Questions)
+                .Include(q => q.Level)
                 .FirstOrDefaultAsync(q => q.Id == dto.QuizId);
 
             if (quiz == null)
@@ -300,6 +301,7 @@ namespace ElearningAPI.Controllers
             return Ok(new
             {
                 examScore20,
+                grade = ExamRules.GradeFor(quiz.Level, scoreValue),
                 newBadges,
                 correctAnswers = correct,
                 wrongAnswers = wrong,
