@@ -16,6 +16,13 @@ namespace ElearningAPI.Models.Quiz
         public string Explanation { get; set; } = default!;
         public float Points { get; set; }
 
+        /// <summary>Schéma / figure illustrant l'énoncé (/Uploads/QuestionImages/...).</summary>
+        public string? ImageUrl { get; set; }
+
+        /// <summary>Questions numériques : unité attendue (« m/s ») et tolérance absolue.</summary>
+        public string? Unit { get; set; }
+        public double? Tolerance { get; set; }
+
         // Foreign key
         public Guid QuizId { get; set; }
         public Quizzes Quiz { get; set; } = default!;

@@ -1,3 +1,5 @@
+using ElearningAPI.Models.Quiz;
+
 namespace ElearningAPI.Controllers
 {
     /// <summary>
@@ -42,6 +44,9 @@ namespace ElearningAPI.Controllers
         public Guid QuestionId { get; set; }
         public string Statement { get; set; } = default!;
         public List<string> Options { get; set; } = new();
+        public QuestionType Type { get; set; }
+        public string? ImageUrl { get; set; }
+        public string? Unit { get; set; }
         public string CorrectAnswer { get; set; } = default!;
         public string? UserAnswer { get; set; }
         public bool IsCorrect { get; set; }

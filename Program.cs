@@ -195,6 +195,15 @@ app.UseStaticFiles(new StaticFileOptions
     RequestPath = "/Uploads/Avatars"
 });
 
+// Schémas des questions (images téléversées par l'admin ; noms de fichiers aléatoires).
+var questionImagesPath = Path.Combine(Directory.GetCurrentDirectory(), "Uploads", "QuestionImages");
+Directory.CreateDirectory(questionImagesPath);
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(questionImagesPath),
+    RequestPath = "/Uploads/QuestionImages"
+});
+
 // API
 app.MapControllers();
 

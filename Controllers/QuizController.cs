@@ -156,7 +156,10 @@ namespace ElearningAPI.Controllers
                 {
                     QuestionId = q.Id,
                     Statement = q.Statement,
-                    Options = q.Options
+                    Options = q.Options,
+                    Type = q.Type,
+                    ImageUrl = q.ImageUrl,
+                    Unit = q.Unit
                 }).ToList()
             });
         }
@@ -177,7 +180,7 @@ namespace ElearningAPI.Controllers
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
-            bool correct = AnswerMatcher.Matches(question.CorrectAnswer, dto.Answer);
+            bool correct = AnswerMatcher.Matches(question, dto.Answer);
 
             // Élève connecté : la réponse compte pour « mes erreurs ».
             var studentId = CurrentStudentId();
@@ -317,7 +320,7 @@ namespace ElearningAPI.Controllers
                 .Where(q => ids.Contains(q.Id) && q.Quiz.IsActive)
                 .Select(q => new
                 {
-                    q.Id, q.Statement, q.Options, q.QuizId,
+                    q.Id, q.Statement, q.Options, q.Type, q.ImageUrl, q.Unit, q.QuizId,
                     QuizTitle = q.Quiz.Title,
                     SubjectId = q.Quiz.SubjectId, SubjectName = q.Quiz.Subject.Name,
                     LevelId = q.Quiz.LevelId, LevelName = q.Quiz.Level.Name,
@@ -330,6 +333,9 @@ namespace ElearningAPI.Controllers
                     questionId = q.Id,
                     statement = q.Statement,
                     options = q.Options,
+                    type = q.Type,
+                    imageUrl = q.ImageUrl,
+                    unit = q.Unit,
                     quizId = q.QuizId,
                     quizTitle = q.QuizTitle,
                     subjectId = q.SubjectId,
@@ -359,13 +365,16 @@ namespace ElearningAPI.Controllers
             return questions.Select(q =>
             {
                 byQuestion.TryGetValue(q.Id, out var userAnswer);
-                var isCorrect = AnswerMatcher.Matches(q.CorrectAnswer, userAnswer);
+                var isCorrect = AnswerMatcher.Matches(q, userAnswer);
 
                 return new QuestionCorrectionDto
                 {
                     QuestionId = q.Id,
                     Statement = q.Statement,
                     Options = q.Options,
+                    Type = q.Type,
+                    ImageUrl = q.ImageUrl,
+                    Unit = q.Unit,
                     CorrectAnswer = q.CorrectAnswer,
                     UserAnswer = userAnswer,
                     IsCorrect = isCorrect,
@@ -452,6 +461,9 @@ namespace ElearningAPI.Controllers
                     q.CorrectAnswer,
                     q.Explanation,
                     q.Points,
+                    q.ImageUrl,
+                    q.Unit,
+                    q.Tolerance,
                     QuizId = q.QuizId,
                     LevelId = q.Quiz.LevelId,
                     SubjectId = q.Quiz.SubjectId

@@ -62,3 +62,19 @@ Les épreuves non corrigées restent en accès libre. Au-delà du quota, l'API r
 `{ "code": "GUEST_LIMIT" }`.
 
 `Database__MigrateOnStartup=true` applique les migrations au démarrage (sinon `dotnet ef database update`).
+
+## Types de questions (phase 4)
+
+`Question.Type` : `0` QCM, `1` Vrai/Faux, `2` plusieurs bonnes réponses, `3` numérique.
+
+| Type | `Options` | `CorrectAnswer` | Réponse de l'élève |
+|---|---|---|---|
+| QCM (0) | 2 à 6 propositions | le texte de la bonne proposition | le texte de la proposition choisie |
+| Vrai/Faux (1) | `Vrai`, `Faux` (forcées) | `Vrai` ou `Faux` | `Vrai` ou `Faux` |
+| Plusieurs réponses (2) | 3 à 8 propositions | tableau JSON des bonnes propositions | tableau JSON des propositions cochées (il faut cocher exactement les bonnes) |
+| Numérique (3) | vide | le nombre (`19.6`) | `19,6`, `19.6` ou `19,6 m/s` (virgule acceptée, unité facultative mais vérifiée si saisie) |
+
+Champs facultatifs : `ImageUrl` (schéma, téléversé via `POST /api/admin/quiz/question-image`, stocké dans
+`Uploads/QuestionImages`), `Unit` et `Tolerance` (écart absolu accepté) pour les questions numériques.
+Création, modification et import (`/api/admin/quiz/import`, champs `type`, `unit`, `tolerance`, `imageUrl`)
+passent par `QuestionRules`, qui valide et normalise ; un champ invalide renvoie `400` avec un message.

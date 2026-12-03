@@ -10,5 +10,8 @@ namespace ElearningAPI.DTOs.QuizAdmin
         public string CorrectAnswer { get; set; } = default!;
         public string Explanation { get; set; } = default!;
         public float Points { get; set; }
+        public string? ImageUrl { get; set; }
+        public string? Unit { get; set; }
+        public double? Tolerance { get; set; }
     }
 }

@@ -1,4 +1,5 @@
 ﻿using ElearningAPI.DTOs.Quiz;
+using ElearningAPI.Helpers;
 using ElearningAPI.DTOs.QuizAdmin;
 using ElearningAPI.Models.Quiz;
 using ElearningAPI.Models.School;
@@ -14,10 +15,45 @@ namespace ElearningAPI.Controllers.Admin
     public class QuizAdminController : ControllerBase
     {
         private readonly AppDbContext _db;
+        private readonly IWebHostEnvironment _env;
 
-        public QuizAdminController(AppDbContext db)
+        private static readonly string[] AllowedImageExtensions = { ".jpg", ".jpeg", ".png", ".webp" };
+        private const long MaxImageBytes = 5 * 1024 * 1024;
+
+        public QuizAdminController(AppDbContext db, IWebHostEnvironment env)
         {
             _db = db;
+            _env = env;
+        }
+
+        private string QuestionImagesFolder => Path.Combine(_env.ContentRootPath, "Uploads", "QuestionImages");
+
+        /// <summary>Supprime le fichier d'un schéma s'il est dans Uploads/QuestionImages et plus utilisé.</summary>
+        private async Task DeleteImageFileAsync(string? url, Guid exceptQuestionId)
+        {
+            if (string.IsNullOrEmpty(url) || !url.StartsWith(QuestionRules.ImagePrefix, StringComparison.Ordinal)) return;
+            if (await _db.Questions.AnyAsync(q => q.ImageUrl == url && q.Id != exceptQuestionId)) return;
+            var path = Path.Combine(QuestionImagesFolder, Path.GetFileName(url));
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+        }
+
+        // ----------------------------------------------------
+        // UPLOAD d'un schéma / d'une figure pour une question
+        // ----------------------------------------------------
+        [HttpPost("question-image")]
+        [RequestSizeLimit(MaxImageBytes + 1024)]
+        public async Task<IActionResult> UploadQuestionImage(IFormFile file)
+        {
+            if (file == null || file.Length == 0) return BadRequest("Fichier manquant.");
+            if (file.Length > MaxImageBytes) return BadRequest("Image trop lourde (5 Mo maximum).");
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!AllowedImageExtensions.Contains(ext)) return BadRequest("Formats acceptés : .jpg, .jpeg, .png, .webp.");
+
+            Directory.CreateDirectory(QuestionImagesFolder);
+            var fileName = $"{Guid.NewGuid():N}{ext}";
+            await using (var stream = new FileStream(Path.Combine(QuestionImagesFolder, fileName), FileMode.Create))
+                await file.CopyToAsync(stream);
+            return Ok(new { url = QuestionRules.ImagePrefix + fileName });
         }
 
         // ----------------------------------------------------
@@ -66,15 +102,26 @@ namespace ElearningAPI.Controllers.Admin
             if (quiz == null)
                 return NotFound("Quiz not found");
 
+            var f = new QuestionRules.Fields
+            {
+                Statement = dto.Statement, Type = dto.Type, Options = dto.Options, CorrectAnswer = dto.CorrectAnswer,
+                ImageUrl = dto.ImageUrl, Unit = dto.Unit, Tolerance = dto.Tolerance,
+            };
+            var error = QuestionRules.Validate(f);
+            if (error != null) return BadRequest(error);
+
             var question = new Question
             {
                 QuizId = quizId,
-                Statement = dto.Statement,
-                Type = dto.Type,
-                Options = dto.Options,
-                CorrectAnswer = dto.CorrectAnswer,
-                Explanation = dto.Explanation,
-                Points = dto.Points
+                Statement = f.Statement!,
+                Type = f.Type,
+                Options = f.Options,
+                CorrectAnswer = f.CorrectAnswer,
+                Explanation = dto.Explanation ?? "",
+                Points = dto.Points,
+                ImageUrl = f.ImageUrl,
+                Unit = f.Unit,
+                Tolerance = f.Tolerance,
             };
 
             _db.Questions.Add(question);
@@ -93,14 +140,27 @@ namespace ElearningAPI.Controllers.Admin
             if (question == null)
                 return NotFound("Question not found");
 
-            question.Statement = dto.Statement;
-            question.Type = dto.Type;
-            question.Options = dto.Options;
-            question.CorrectAnswer = dto.CorrectAnswer;
-            question.Explanation = dto.Explanation;
+            var f = new QuestionRules.Fields
+            {
+                Statement = dto.Statement, Type = dto.Type, Options = dto.Options, CorrectAnswer = dto.CorrectAnswer,
+                ImageUrl = dto.ImageUrl, Unit = dto.Unit, Tolerance = dto.Tolerance,
+            };
+            var error = QuestionRules.Validate(f);
+            if (error != null) return BadRequest(error);
+
+            var oldImage = question.ImageUrl;
+            question.Statement = f.Statement!;
+            question.Type = f.Type;
+            question.Options = f.Options;
+            question.CorrectAnswer = f.CorrectAnswer;
+            question.Explanation = dto.Explanation ?? "";
             question.Points = dto.Points;
+            question.ImageUrl = f.ImageUrl;
+            question.Unit = f.Unit;
+            question.Tolerance = f.Tolerance;
 
             await _db.SaveChangesAsync();
+            if (oldImage != question.ImageUrl) await DeleteImageFileAsync(oldImage, question.Id);
 
             return Ok(new { message = "Question updated" });
         }
@@ -115,8 +175,10 @@ namespace ElearningAPI.Controllers.Admin
             if (question == null)
                 return NotFound("Question not found");
 
+            var image = question.ImageUrl;
             _db.Questions.Remove(question);
             await _db.SaveChangesAsync();
+            await DeleteImageFileAsync(image, question.Id);
 
             return Ok(new { message = "Question deleted" });
         }
@@ -279,10 +341,15 @@ namespace ElearningAPI.Controllers.Admin
         public class ImportQuestionDto
         {
             public string Statement { get; set; } = "";
+            /// <summary>Facultatif : QCM (0, par défaut), TrueFalse (1), MultipleChoice (2) ou Numeric (3).</summary>
+            public QuestionType Type { get; set; } = QuestionType.QCM;
             public List<string> Options { get; set; } = new();
             public string CorrectAnswer { get; set; } = "";
             public string? Explanation { get; set; }
             public float Points { get; set; } = 1;
+            public string? ImageUrl { get; set; }
+            public string? Unit { get; set; }
+            public double? Tolerance { get; set; }
         }
 
         public class ImportQuizDto
@@ -314,8 +381,14 @@ namespace ElearningAPI.Controllers.Admin
                 if (!levels.TryGetValue(Key(dto.Level), out var levelId)) { skipped.Add($"{label} : filière introuvable"); continue; }
                 if (!subjects.TryGetValue(Key(dto.Subject), out var subjectId)) { skipped.Add($"{label} : matière introuvable"); continue; }
                 if (existing.Contains((Key(dto.Title), levelId, subjectId))) { skipped.Add($"{label} : déjà présent"); continue; }
-                var invalid = dto.Questions.FirstOrDefault(q => string.IsNullOrWhiteSpace(q.Statement) || q.Options.Count < 2 || !q.Options.Contains(q.CorrectAnswer));
-                if (dto.Questions.Count == 0 || invalid != null) { skipped.Add($"{label} : question invalide"); continue; }
+                if (dto.Questions.Count == 0) { skipped.Add($"{label} : aucune question"); continue; }
+                var fields = dto.Questions.Select(q => new QuestionRules.Fields
+                {
+                    Statement = q.Statement, Type = q.Type, Options = q.Options, CorrectAnswer = q.CorrectAnswer,
+                    ImageUrl = q.ImageUrl, Unit = q.Unit, Tolerance = q.Tolerance,
+                }).ToList();
+                var problem = fields.Select((f, i) => (Error: QuestionRules.Validate(f), Number: i + 1)).FirstOrDefault(x => x.Error != null);
+                if (problem.Error != null) { skipped.Add($"{label} : question {problem.Number} invalide ({problem.Error})"); continue; }
 
                 var quiz = new Quizzes
                 {
@@ -326,16 +399,21 @@ namespace ElearningAPI.Controllers.Admin
                     Coefficient = dto.Coefficient,
                     IsActive = true,
                 };
-                foreach (var q in dto.Questions)
+                for (var i = 0; i < dto.Questions.Count; i++)
                 {
+                    var q = dto.Questions[i];
+                    var f = fields[i];
                     quiz.Questions.Add(new Question
                     {
-                        Statement = q.Statement.Trim(),
-                        Type = QuestionType.QCM,
-                        Options = q.Options,
-                        CorrectAnswer = q.CorrectAnswer,
+                        Statement = f.Statement!,
+                        Type = f.Type,
+                        Options = f.Options,
+                        CorrectAnswer = f.CorrectAnswer,
                         Explanation = q.Explanation?.Trim() ?? "",
                         Points = q.Points > 0 ? q.Points : 1,
+                        ImageUrl = f.ImageUrl,
+                        Unit = f.Unit,
+                        Tolerance = f.Tolerance,
                     });
                 }
                 _db.Quizzes.Add(quiz);

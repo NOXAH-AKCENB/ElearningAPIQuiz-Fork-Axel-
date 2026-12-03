@@ -23,6 +23,7 @@
 # Fichiers envoyés par les utilisateurs
 Uploads/Epreuves/*
 Uploads/Avatars/*
+Uploads/QuestionImages/*
 
 
 # User-specific files (MonoDevelop/Xamarin Studio)
