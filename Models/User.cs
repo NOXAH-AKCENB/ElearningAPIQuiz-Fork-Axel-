@@ -20,6 +20,9 @@ public class User
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Mot de passe provisoire (compte créé par un administrateur) : à changer à la première connexion.</summary>
+    public bool MustChangePassword { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime? LastConnectedAt { get; set; }

@@ -14,10 +14,22 @@ namespace ElearningAPI.Controllers
     [ApiController]
     [Authorize(Roles = "SchoolAdmin")]
     [Route("api/school")]
-    public class SchoolController : ControllerBase
+    public class SchoolController : ControllerBase, Microsoft.AspNetCore.Mvc.Filters.IAsyncActionFilter
     {
         private readonly AppDbContext _db;
         public SchoolController(AppDbContext db) => _db = db;
+
+        // Compte créé par un administrateur : le mot de passe provisoire doit d'abord être changé.
+        [NonAction] public async Task OnActionExecutionAsync(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context, Microsoft.AspNetCore.Mvc.Filters.ActionExecutionDelegate next)
+        {
+            if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid)
+                && await _db.Users.AsNoTracking().AnyAsync(u => u.Id == uid && u.MustChangePassword))
+            {
+                context.Result = StatusCode(StatusCodes.Status403Forbidden, new { code = "PASSWORD_CHANGE_REQUIRED", message = "Change d'abord ton mot de passe provisoire." });
+                return;
+            }
+            await next();
+        }
 
         private async Task<Guid?> InstitutionIdAsync()
         {

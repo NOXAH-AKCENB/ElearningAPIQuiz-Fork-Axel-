@@ -1356,6 +1356,9 @@ namespace ElearningAPI.Migrations
                     b.Property<DateTime?>("LastConnectedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");

@@ -183,7 +183,7 @@ namespace ElearningAPI.Controllers.Admin
             {
                 Id = Guid.NewGuid(), Name = d.Name.Trim(), Email = email, Phone = phone,
                 PasswordHash = ElearningAPI.Helpers.PasswordHasher.Hash(d.Password),
-                Role = "SchoolAdmin", UserType = "SchoolAdmin", CreatedAt = DateTime.UtcNow,
+                Role = "SchoolAdmin", UserType = "SchoolAdmin", CreatedAt = DateTime.UtcNow, MustChangePassword = true,
             };
             _db.Users.Add(user);
             _db.InstitutionAdmins.Add(new InstitutionAdmin { UserId = user.Id, InstitutionId = id });

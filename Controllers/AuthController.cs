@@ -313,6 +313,8 @@ namespace ElearningAPI.Controllers
                 userId = user.Id,
                 expiresIn = 3600,
 
+                mustChangePassword = user.MustChangePassword,
+
                 // Infos Admin
                 name = user.Name,
                 email = user.Email,
@@ -371,6 +373,27 @@ namespace ElearningAPI.Controllers
         }
 
         // ---------------- LOGOUT ----------------
+        public class ChangePasswordDto { public string CurrentPassword { get; set; } = ""; public string NewPassword { get; set; } = ""; }
+
+        // ---------------- CHANGER SON MOT DE PASSE (connecté) ----------------
+        [HttpPost("change-password")]
+        [Microsoft.AspNetCore.Authorization.Authorize]
+        [EnableRateLimiting("auth")]
+        public async Task<IActionResult> ChangePassword(ChangePasswordDto dto)
+        {
+            var raw = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (!Guid.TryParse(raw, out var uid)) return Unauthorized();
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == uid);
+            if (user == null) return Unauthorized();
+            if (!PasswordHasher.Verify(user.PasswordHash, dto.CurrentPassword ?? "")) return BadRequest("Mot de passe actuel incorrect.");
+            if ((dto.NewPassword ?? "").Length < 8) return BadRequest("Le nouveau mot de passe doit contenir au moins 8 caractères.");
+            if (dto.NewPassword == dto.CurrentPassword) return BadRequest("Choisis un mot de passe différent de l'actuel.");
+            await SetPasswordHashAsync(user, PasswordHasher.Hash(dto.NewPassword!));
+            user.MustChangePassword = false;
+            await _db.SaveChangesAsync();
+            return Ok(new { message = "Mot de passe modifié." });
+        }
+
         [HttpPost("logout")]
         public async Task<IActionResult> Logout(RefreshTokenRequestDto dto)
         {
