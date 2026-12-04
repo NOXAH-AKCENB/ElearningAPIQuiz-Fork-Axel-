@@ -1,0 +1,232 @@
+﻿using System.Globalization;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace ElearningAPI.Controllers
+{
+    /// <summary>
+    /// Espace des administrateurs d'établissement : données détaillées des élèves de LEUR établissement
+    /// (jamais ceux d'un autre) — activité, résultats, temps passé, points faibles, examens blancs.
+    /// </summary>
+    [ApiController]
+    [Authorize(Roles = "SchoolAdmin")]
+    [Route("api/school")]
+    public class SchoolController : ControllerBase
+    {
+        private readonly AppDbContext _db;
+        public SchoolController(AppDbContext db) => _db = db;
+
+        private async Task<Guid?> InstitutionIdAsync()
+        {
+            var raw = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(raw, out var uid)) return null;
+            return await _db.InstitutionAdmins.AsNoTracking().Where(a => a.UserId == uid).Select(a => (Guid?)a.InstitutionId).FirstOrDefaultAsync();
+        }
+
+        /// <summary>Dernière activité réelle : le plus récent entre le dernier quiz joué et LastActivityAt.</summary>
+        private async Task<Dictionary<Guid, DateTime?>> LastActivityAsync(List<Guid> ids)
+        {
+            var played = await _db.Scores.AsNoTracking().Where(x => ids.Contains(x.StudentId))
+                .GroupBy(x => x.StudentId).Select(g => new { Id = g.Key, Last = g.Max(x => x.TakenAt) }).ToDictionaryAsync(x => x.Id, x => x.Last);
+            var stored = await _db.Students.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.LastActivityAt }).ToListAsync();
+            return stored.ToDictionary(x => x.Id, x =>
+            {
+                played.TryGetValue(x.Id, out var p);
+                DateTime? a = p == default ? null : p;
+                return a == null ? x.LastActivityAt : x.LastActivityAt == null || a > x.LastActivityAt ? a : x.LastActivityAt;
+            });
+        }
+
+        private static double? Avg(IEnumerable<float> v) { var l = v.ToList(); return l.Count == 0 ? null : Math.Round(l.Average(), 1); }
+
+        [HttpGet("me")]
+        public async Task<IActionResult> Me()
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound("Aucun établissement rattaché à ce compte.");
+            var inst = await _db.Institutions.AsNoTracking().Include(i => i.Levels).ThenInclude(l => l.Level).FirstAsync(i => i.Id == id);
+            return Ok(new
+            {
+                inst.Id, inst.Name, inst.JoinCode, inst.Seats, inst.EndsAt, inst.IsActive,
+                members = await _db.Students.CountAsync(s => s.InstitutionId == id),
+                levels = inst.Levels.Select(l => new { l.LevelId, l.Level.Name }).OrderBy(l => l.Name).ToList(),
+            });
+        }
+
+        /// <summary>Vue d'ensemble : indicateurs, classes, matières, répartition des niveaux, évolution hebdomadaire.</summary>
+        [HttpGet("overview")]
+        public async Task<IActionResult> Overview([FromQuery] int days = 30)
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound();
+            days = Math.Clamp(days, 1, 365);
+            var since = DateTime.UtcNow.AddDays(-days);
+            var members = await _db.Students.AsNoTracking().Where(s => s.InstitutionId == id)
+                .Select(s => new { s.Id, s.Name, s.ClassName, s.LevelId, s.LastActivityAt }).ToListAsync();
+            var ids = members.Select(m => m.Id).ToList();
+            var lastAct = await LastActivityAsync(ids);
+            var scores = await _db.Scores.AsNoTracking().Where(x => ids.Contains(x.StudentId) && x.TakenAt >= since)
+                .Select(x => new { x.StudentId, x.Value, x.TakenAt, x.TimeUsedSeconds, x.TimeUsedMinutes, Subject = x.Quiz.Subject.Name }).ToListAsync();
+            var active = scores.Select(x => x.StudentId).Distinct().Count();
+            var perStudent = members.Select(m => new { m.Id, avg = Avg(scores.Where(x => x.StudentId == m.Id).Select(x => x.Value)), n = scores.Count(x => x.StudentId == m.Id) }).ToList();
+            var bands = new[]
+            {
+                new { label = "Moins de 50 %", count = perStudent.Count(x => x.avg != null && x.avg < 50) },
+                new { label = "50 à 70 %", count = perStudent.Count(x => x.avg != null && x.avg >= 50 && x.avg < 70) },
+                new { label = "70 % et plus", count = perStudent.Count(x => x.avg != null && x.avg >= 70) },
+                new { label = "Sans activité", count = perStudent.Count(x => x.avg == null) },
+            };
+            var classes = members.GroupBy(m => string.IsNullOrEmpty(m.ClassName) ? "Sans classe" : m.ClassName).Select(g =>
+            {
+                var gs = scores.Where(x => g.Any(m => m.Id == x.StudentId)).ToList();
+                return new { className = g.Key, students = g.Count(), active = gs.Select(x => x.StudentId).Distinct().Count(), quizzes = gs.Count, average = Avg(gs.Select(x => x.Value)) };
+            }).OrderBy(c => c.className).ToList();
+            var bySubject = scores.GroupBy(x => x.Subject).Select(g => new { subject = g.Key, plays = g.Count(), average = Avg(g.Select(x => x.Value)) }).OrderBy(x => x.average).ToList();
+            var weekly = scores.GroupBy(x => x.TakenAt.Date.AddDays(-(((int)x.TakenAt.DayOfWeek + 6) % 7)))
+                .OrderBy(g => g.Key).Select(g => new { week = g.Key.ToString("yyyy-MM-dd"), quizzes = g.Count(), average = Avg(g.Select(x => x.Value)) }).ToList();
+            var seconds = scores.Sum(x => x.TimeUsedSeconds ?? x.TimeUsedMinutes * 60);
+            return Ok(new
+            {
+                days, students = members.Count, activeStudents = active, quizzes = scores.Count,
+                average = Avg(scores.Select(x => x.Value)), totalMinutes = seconds / 60,
+                inactiveStudents = members.Count(m => lastAct[m.Id] == null || lastAct[m.Id] < since),
+                bands, classes, bySubject, weekly,
+            });
+        }
+
+        /// <summary>Liste détaillée des élèves, avec filtres et tri côté client.</summary>
+        [HttpGet("students")]
+        public async Task<IActionResult> Students([FromQuery] int days = 30, [FromQuery] string? q = null, [FromQuery] Guid? levelId = null)
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound();
+            return Ok(await BuildStudentRows(id.Value, Math.Clamp(days, 1, 365), q, levelId));
+        }
+
+        private async Task<List<StudentRow>> BuildStudentRows(Guid institutionId, int days, string? q, Guid? levelId)
+        {
+            var since = DateTime.UtcNow.AddDays(-days);
+            var query = _db.Students.AsNoTracking().Where(s => s.InstitutionId == institutionId);
+            if (levelId.HasValue) query = query.Where(s => s.LevelId == levelId);
+            if (!string.IsNullOrWhiteSpace(q)) { var t = q.Trim().ToLower(); query = query.Where(s => s.Name.ToLower().Contains(t) || (s.Email != null && s.Email.ToLower().Contains(t))); }
+            var members = await query.OrderBy(s => s.Name).Select(s => new { s.Id, s.Name, s.FirstName, s.Email, s.Phone, s.ClassName, s.LastActivityAt, s.CreatedAt }).ToListAsync();
+            var ids = members.Select(m => m.Id).ToList();
+            var lastAct = await LastActivityAsync(ids);
+            var scores = await _db.Scores.AsNoTracking().Where(x => ids.Contains(x.StudentId) && x.TakenAt >= since)
+                .Select(x => new { x.StudentId, x.Value, x.TimeUsedSeconds, x.TimeUsedMinutes }).ToListAsync();
+            var exams = await _db.MockExamAttempts.AsNoTracking().Where(a => ids.Contains(a.StudentId) && a.FinishedAt != null && a.FinishedAt >= since)
+                .Select(a => new { a.StudentId, a.Average20 }).ToListAsync();
+            return members.Select(m =>
+            {
+                var mine = scores.Where(x => x.StudentId == m.Id).ToList();
+                var ex = exams.Where(x => x.StudentId == m.Id).ToList();
+                var avg = Avg(mine.Select(x => x.Value));
+                var last = lastAct[m.Id];
+                var status = last == null || last < DateTime.UtcNow.AddDays(-14) ? "inactive" : (avg != null && avg < 50 ? "risk" : "ok");
+                return new StudentRow
+                {
+                    Id = m.Id, Name = m.Name, FirstName = m.FirstName, Email = m.Email, Phone = m.Phone, ClassName = m.ClassName,
+                    Quizzes = mine.Count, Average = avg, Minutes = mine.Sum(x => x.TimeUsedSeconds ?? x.TimeUsedMinutes * 60) / 60,
+                    Exams = ex.Count, ExamAverage = Avg(ex.Where(x => x.Average20 != null).Select(x => x.Average20!.Value)),
+                    LastActivity = last, Status = status,
+                };
+            }).ToList();
+        }
+
+        public class StudentRow
+        {
+            public Guid Id { get; set; }
+            public string Name { get; set; } = "";
+            public string? FirstName { get; set; }
+            public string? Email { get; set; }
+            public string? Phone { get; set; }
+            public string ClassName { get; set; } = "";
+            public int Quizzes { get; set; }
+            public double? Average { get; set; }
+            public int Minutes { get; set; }
+            public int Exams { get; set; }
+            public double? ExamAverage { get; set; }
+            public DateTime? LastActivity { get; set; }
+            /// <summary>ok, risk (moyenne &lt; 50 %), inactive (aucune activité depuis 14 jours).</summary>
+            public string Status { get; set; } = "ok";
+        }
+
+        /// <summary>Fiche détaillée d'un élève de l'établissement.</summary>
+        [HttpGet("students/{studentId:guid}")]
+        public async Task<IActionResult> Student(Guid studentId, [FromQuery] int days = 90)
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound();
+            var s = await _db.Students.AsNoTracking().FirstOrDefaultAsync(x => x.Id == studentId && x.InstitutionId == id);
+            if (s == null) return NotFound("Élève introuvable dans votre établissement.");
+            days = Math.Clamp(days, 1, 365);
+            var since = DateTime.UtcNow.AddDays(-days);
+
+            var scores = await _db.Scores.AsNoTracking().Where(x => x.StudentId == studentId && x.TakenAt >= since).OrderByDescending(x => x.TakenAt)
+                .Select(x => new { x.Id, x.Value, x.TakenAt, x.TimeUsedSeconds, x.TimeUsedMinutes, x.QuizId, Title = x.Quiz.Title, Subject = x.Quiz.Subject.Name }).ToListAsync();
+            var attempts = await _db.QuestionAttempts.AsNoTracking().Where(a => a.StudentId == studentId && a.AnsweredAt >= since && a.Source == "quiz")
+                .Select(a => new { a.QuizId, a.IsCorrect, a.Seconds }).ToListAsync();
+            var timed = attempts.Where(a => a.Seconds != null).ToList();
+            var wrong = attempts.Where(a => !a.IsCorrect).ToList();
+
+            var chapterByQuiz = await _db.Quizzes.AsNoTracking().Where(q => q.ChapterId != null)
+                .Select(q => new { q.Id, Chapter = _db.Chapters.Where(c => c.Id == q.ChapterId).Select(c => c.Name).FirstOrDefault(), Subject = q.Subject.Name, q.Title })
+                .ToDictionaryAsync(x => x.Id);
+            var quizInfo = await _db.Quizzes.AsNoTracking().Where(q => wrong.Select(w => w.QuizId).Contains(q.Id)).Select(q => new { q.Id, q.Title, Subject = q.Subject.Name }).ToDictionaryAsync(x => x.Id);
+            var weak = wrong.GroupBy(w => w.QuizId).Select(g =>
+            {
+                chapterByQuiz.TryGetValue(g.Key, out var c);
+                quizInfo.TryGetValue(g.Key, out var qi);
+                var total = attempts.Count(a => a.QuizId == g.Key);
+                return new { label = c?.Chapter ?? qi?.Title ?? "Quiz", subject = c?.Subject ?? qi?.Subject, wrong = g.Count(), total, rate = Math.Round(g.Count() * 100.0 / Math.Max(1, total), 0) };
+            }).OrderByDescending(x => x.wrong).Take(6).ToList();
+
+            var exams = await _db.MockExamAttempts.AsNoTracking().Where(a => a.StudentId == studentId && a.FinishedAt != null)
+                .OrderByDescending(a => a.FinishedAt)
+                .Select(a => new { a.Id, Title = a.MockExam.Title, Type = (int)a.MockExam.ExamType, a.FinishedAt, a.Average20, a.Passes, a.MockExam.PassMark }).Take(10).ToListAsync();
+
+            var weekly = scores.GroupBy(x => x.TakenAt.Date.AddDays(-(((int)x.TakenAt.DayOfWeek + 6) % 7)))
+                .OrderBy(g => g.Key).Select(g => new { week = g.Key.ToString("yyyy-MM-dd"), quizzes = g.Count(), average = Avg(g.Select(x => x.Value)) }).ToList();
+
+            return Ok(new
+            {
+                profile = new { s.Id, s.Name, s.FirstName, s.Email, s.Phone, s.ClassName, s.CreatedAt, LastActivityAt = (await LastActivityAsync(new List<Guid> { studentId }))[studentId], s.LastConnectedAt },
+                days,
+                summary = new
+                {
+                    quizzes = scores.Count,
+                    average = Avg(scores.Select(x => x.Value)),
+                    best = scores.Count > 0 ? Math.Round(scores.Max(x => x.Value), 0) : (double?)null,
+                    minutes = scores.Sum(x => x.TimeUsedSeconds ?? x.TimeUsedMinutes * 60) / 60,
+                    avgSecondsPerQuestion = timed.Count > 0 ? Math.Round(timed.Average(a => a.Seconds!.Value), 0) : (double?)null,
+                    hastyWrongRate = wrong.Count(w => w.Seconds != null) > 0 ? Math.Round(wrong.Count(w => w.Seconds != null && w.Seconds <= 5) * 100.0 / wrong.Count(w => w.Seconds != null), 0) : (double?)null,
+                    questionsAnswered = attempts.Count,
+                    successRate = attempts.Count > 0 ? Math.Round(attempts.Count(a => a.IsCorrect) * 100.0 / attempts.Count, 0) : (double?)null,
+                },
+                bySubject = scores.GroupBy(x => x.Subject).Select(g => new { subject = g.Key, plays = g.Count(), average = Avg(g.Select(x => x.Value)), last = g.Max(x => x.TakenAt) }).OrderBy(x => x.average).ToList(),
+                weakChapters = weak,
+                recent = scores.Take(20).Select(x => new { x.Id, x.Title, x.Subject, value = Math.Round(x.Value, 0), x.TakenAt, seconds = x.TimeUsedSeconds ?? x.TimeUsedMinutes * 60 }).ToList(),
+                exams,
+                weekly,
+            });
+        }
+
+        /// <summary>Export CSV (ouvrable dans Excel) de la liste des élèves.</summary>
+        [HttpGet("students.csv")]
+        public async Task<IActionResult> Export([FromQuery] int days = 30)
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound();
+            var rows = await BuildStudentRows(id.Value, Math.Clamp(days, 1, 365), null, null);
+            string C(string? v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
+            string N(double? v) => v?.ToString("0.#", CultureInfo.InvariantCulture) ?? "";
+            var sb = new StringBuilder("Nom;Prénom;Classe;Email;Téléphone;Quiz;Moyenne %;Minutes;Examens blancs;Moyenne examens /20;Dernière activité;Statut\r\n");
+            foreach (var r in rows)
+                sb.Append(string.Join(';', C(r.Name), C(r.FirstName), C(r.ClassName), C(r.Email), C(r.Phone), r.Quizzes, N(r.Average), r.Minutes, r.Exams, N(r.ExamAverage), r.LastActivity?.ToString("yyyy-MM-dd") ?? "", r.Status)).Append("\r\n");
+            return File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "eleves.csv");
+        }
+    }
+}

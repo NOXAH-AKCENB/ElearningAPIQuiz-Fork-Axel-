@@ -1,4 +1,4 @@
-using ElearningAPI.Helpers;
+﻿using ElearningAPI.Helpers;
 using ElearningAPI.Models.Billing;
 using ElearningAPI.Models.School;
 using Microsoft.EntityFrameworkCore;
@@ -131,7 +131,8 @@ namespace ElearningAPI.Services
             if (viewer.IsGuest || viewer.IsAdmin || viewer.Student == null) return null;
             var set = new HashSet<Guid>(viewer.SubscribedLevels);
             if (viewer.FiliereId.HasValue) set.Add(viewer.FiliereId.Value);
-            return set.Count == 0 ? null : set;
+            // Un élève sans classe ni abonnement ne voit aucun contenu : il doit d'abord choisir sa classe.
+            return set;
         }
 
         /// <summary>

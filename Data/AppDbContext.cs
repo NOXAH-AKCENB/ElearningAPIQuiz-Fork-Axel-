@@ -49,6 +49,7 @@ public class AppDbContext : DbContext
     public DbSet<SerieSubject> SerieSubjects { get; set; }
     public DbSet<Institution> Institutions { get; set; }
     public DbSet<InstitutionLevel> InstitutionLevels { get; set; }
+    public DbSet<InstitutionAdmin> InstitutionAdmins { get; set; }
     public DbSet<ContentView> ContentViews { get; set; }
     public DbSet<MockExam> MockExams { get; set; }
     public DbSet<MockExamPart> MockExamParts { get; set; }
@@ -167,6 +168,11 @@ public class AppDbContext : DbContext
             e.Property(x => x.Type).HasMaxLength(16);
             e.HasIndex(x => new { x.Type, x.ItemId });
             e.HasIndex(x => x.ViewedAt);
+        });
+        modelBuilder.Entity<InstitutionAdmin>(e =>
+        {
+            e.HasOne(x => x.Institution).WithMany().HasForeignKey(x => x.InstitutionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.InstitutionId);
         });
         modelBuilder.Entity<Student>().HasIndex(s => s.InstitutionId);
         modelBuilder.Entity<Student>().Property(s => s.Language).HasMaxLength(2).HasDefaultValue("fr");

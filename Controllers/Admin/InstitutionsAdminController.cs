@@ -1,4 +1,4 @@
-using ElearningAPI.Models.Institutions;
+﻿using ElearningAPI.Models.Institutions;
 using ElearningAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -151,6 +151,58 @@ namespace ElearningAPI.Controllers.Admin
             });
         }
 
+        // ---- Administrateurs d'établissement (comptes qui consultent les élèves de l'école) ----
+        public class SchoolAdminDto
+        {
+            public string Name { get; set; } = "";
+            public string? Email { get; set; }
+            public string? Phone { get; set; }
+            public string Password { get; set; } = "";
+        }
+
+        [HttpGet("{id:guid}/admins")]
+        public async Task<IActionResult> Admins(Guid id) =>
+            Ok(await (from a in _db.InstitutionAdmins.AsNoTracking()
+                      join u in _db.Users.AsNoTracking() on a.UserId equals u.Id
+                      where a.InstitutionId == id
+                      orderby u.Name
+                      select new { u.Id, u.Name, u.Email, u.Phone, u.IsActive, u.LastConnectedAt }).ToListAsync());
+
+        [HttpPost("{id:guid}/admins")]
+        public async Task<IActionResult> AddAdmin(Guid id, [FromBody] SchoolAdminDto d)
+        {
+            if (!await _db.Institutions.AnyAsync(i => i.Id == id)) return NotFound("Établissement introuvable.");
+            if (string.IsNullOrWhiteSpace(d.Name)) return BadRequest("Le nom est obligatoire.");
+            if (string.IsNullOrWhiteSpace(d.Email) && string.IsNullOrWhiteSpace(d.Phone)) return BadRequest("Email ou téléphone obligatoire.");
+            if (d.Password.Length < 8) return BadRequest("Mot de passe : 8 caractères minimum.");
+            var email = string.IsNullOrWhiteSpace(d.Email) ? null : d.Email.Trim();
+            var phone = string.IsNullOrWhiteSpace(d.Phone) ? null : d.Phone.Trim();
+            if (email != null && await _db.Users.AnyAsync(u => u.Email == email)) return BadRequest("Cet email est déjà utilisé.");
+            if (phone != null && await _db.Users.AnyAsync(u => u.Phone == phone)) return BadRequest("Ce téléphone est déjà utilisé.");
+            var user = new User
+            {
+                Id = Guid.NewGuid(), Name = d.Name.Trim(), Email = email, Phone = phone,
+                PasswordHash = ElearningAPI.Helpers.PasswordHasher.Hash(d.Password),
+                Role = "SchoolAdmin", UserType = "SchoolAdmin", CreatedAt = DateTime.UtcNow,
+            };
+            _db.Users.Add(user);
+            _db.InstitutionAdmins.Add(new InstitutionAdmin { UserId = user.Id, InstitutionId = id });
+            await _db.SaveChangesAsync();
+            return Ok(new { user.Id, user.Name, user.Email, user.Phone });
+        }
+
+        [HttpDelete("{id:guid}/admins/{userId:guid}")]
+        public async Task<IActionResult> RemoveAdmin(Guid id, Guid userId)
+        {
+            var link = await _db.InstitutionAdmins.FirstOrDefaultAsync(a => a.UserId == userId && a.InstitutionId == id);
+            if (link == null) return NotFound();
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.Role == "SchoolAdmin");
+            _db.InstitutionAdmins.Remove(link);
+            if (user != null) _db.Users.Remove(user);
+            await _db.SaveChangesAsync();
+            return NoContent();
+        }
+
         [HttpGet("{id:guid}/members")]
         public async Task<IActionResult> Members(Guid id) =>
             Ok(await _db.Students.AsNoTracking().Where(s => s.InstitutionId == id).OrderBy(s => s.Name)
@@ -173,6 +225,8 @@ namespace ElearningAPI.Controllers.Admin
             var inst = await _db.Institutions.FindAsync(id);
             if (inst == null) return NotFound();
             await _svc.RevokeAsync(id);
+            var adminIds = await _db.InstitutionAdmins.Where(a => a.InstitutionId == id).Select(a => a.UserId).ToListAsync();
+            await _db.Users.Where(u => adminIds.Contains(u.Id) && u.Role == "SchoolAdmin").ExecuteDeleteAsync();
             await _db.Students.Where(s => s.InstitutionId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.InstitutionId, (Guid?)null));
             _db.Institutions.Remove(inst);
             await _db.SaveChangesAsync();

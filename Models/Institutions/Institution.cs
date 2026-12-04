@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using ElearningAPI.Models.School;
 
 namespace ElearningAPI.Models.Institutions
@@ -38,6 +38,20 @@ namespace ElearningAPI.Models.Institutions
         public Institution Institution { get; set; } = default!;
         public Guid LevelId { get; set; }
         public Level Level { get; set; } = default!;
+    }
+
+    /// <summary>
+    /// Administrateur d'établissement : un compte (Users, rôle « SchoolAdmin ») rattaché à un établissement.
+    /// Il consulte les données détaillées de SES élèves uniquement.
+    /// </summary>
+    public class InstitutionAdmin
+    {
+        /// <summary>Id du compte (Users.Id).</summary>
+        [Key]
+        public Guid UserId { get; set; }
+        public Guid InstitutionId { get; set; }
+        public Institution Institution { get; set; } = default!;
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 
     /// <summary>Consultation d'une fiche de cours (les épreuves et quiz ont déjà leur propre historique).</summary>

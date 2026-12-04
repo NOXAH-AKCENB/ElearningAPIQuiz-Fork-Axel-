@@ -1,4 +1,4 @@
-using ElearningAPI.Models;
+﻿using ElearningAPI.Models;
 using ElearningAPI.Models.School;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -177,6 +177,9 @@ namespace ElearningAPI.Controllers.Admin
             if (await _db.Subjects.CountAsync(s => wanted.Contains(s.Id)) != wanted.Count) return "Matière introuvable.";
             if (wanted.Count > 0)
             {
+                var levelSystem = await _db.Levels.Where(l => l.Id == serie.LevelId).Select(l => l.System).FirstOrDefaultAsync();
+                var foreign = await _db.Subjects.Where(s => wanted.Contains(s.Id) && s.System != "" && s.System != levelSystem).Select(s => s.Name).ToListAsync();
+                if (foreign.Count > 0) return $"Ces matières appartiennent à l'autre sous-système : {string.Join(", ", foreign)}.";
                 var used = await _db.Quizzes.Where(q => q.SerieId == serie.Id).Select(q => q.SubjectId)
                     .Concat(_db.Epreuves.Where(e => e.SerieId == serie.Id).Select(e => e.SubjectId))
                     .Concat(_db.Chapters.Where(c => c.SerieId == serie.Id).Select(c => c.SubjectId)).Distinct().ToListAsync();

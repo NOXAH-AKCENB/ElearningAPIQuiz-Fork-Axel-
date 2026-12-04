@@ -704,6 +704,25 @@ namespace ElearningAPI.Migrations
                     b.ToTable("Institutions");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.Institutions.InstitutionAdmin", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("InstitutionId");
+
+                    b.ToTable("InstitutionAdmins");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.Institutions.InstitutionLevel", b =>
                 {
                     b.Property<Guid>("InstitutionId")
@@ -1510,6 +1529,17 @@ namespace ElearningAPI.Migrations
                     b.Navigation("Attempt");
 
                     b.Navigation("Part");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.Institutions.InstitutionAdmin", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.Institutions.Institution", "Institution")
+                        .WithMany()
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Institution");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.Institutions.InstitutionLevel", b =>
