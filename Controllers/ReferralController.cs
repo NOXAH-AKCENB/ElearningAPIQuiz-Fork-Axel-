@@ -1,4 +1,4 @@
-using ElearningAPI.Helpers;
+﻿using ElearningAPI.Helpers;
 using ElearningAPI.Models.Billing;
 using ElearningAPI.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -15,9 +15,11 @@ namespace ElearningAPI.Controllers
     {
         private readonly AppDbContext _db;
         private readonly SubscriptionService _subs;
+        private readonly IConfiguration _config;
 
-        public ReferralController(AppDbContext db, SubscriptionService subs)
+        public ReferralController(AppDbContext db, SubscriptionService subs, IConfiguration config)
         {
+            _config = config;
             _db = db;
             _subs = subs;
         }
@@ -52,6 +54,8 @@ namespace ElearningAPI.Controllers
             return Ok(new
             {
                 code,
+                // Adresse publique du site (App:PublicUrl) : sert à bâtir le lien partagé, sans dépendre de l'adresse technique utilisée.
+                publicUrl = string.IsNullOrWhiteSpace(_config["App:PublicUrl"]) ? null : _config["App:PublicUrl"]!.TrimEnd('/'),
                 invitedCount = filleuls.Count,
                 subscribedCount = filleuls.Count(f => f.subscribed),
                 filleuls = filleuls.Select(f => new { name = FirstName(f.Name), f.CreatedAt, f.subscribed }),

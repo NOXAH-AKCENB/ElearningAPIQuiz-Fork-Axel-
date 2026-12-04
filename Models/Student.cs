@@ -46,6 +46,9 @@ public class Student
 
     // PHASE 6 : offre établissement (abonnement offert par l'école).
     public Guid? InstitutionId { get; set; }
+    /// <summary>Consentement (parental pour un mineur) enregistré par l'établissement ; null = non recueilli.</summary>
+    public DateTime? ConsentAt { get; set; }
+    public string? ConsentNote { get; set; }
 
     // PHASE 4 : série de la classe (obligatoire si la classe en possède, vide sinon).
     public Guid? SerieId { get; set; }

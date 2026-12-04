@@ -63,6 +63,8 @@ namespace ElearningAPI.Controllers
             /// <summary>ok, risk ou inactive.</summary>
             public string? Status { get; set; }
             public string? Gender { get; set; }
+            /// <summary>given ou missing : consentement enregistré ou non.</summary>
+            public string? Consent { get; set; }
             public string? Q { get; set; }
         }
 
@@ -77,6 +79,8 @@ namespace ElearningAPI.Controllers
                 var sys = f.System;
                 query = query.Where(s => s.LevelId != null && _db.Levels.Any(l => l.Id == s.LevelId && l.System == sys));
             }
+            if (f.Consent == "given") query = query.Where(s => s.ConsentAt != null);
+            if (f.Consent == "missing") query = query.Where(s => s.ConsentAt == null);
             if (!string.IsNullOrWhiteSpace(f.Gender)) { var g = f.Gender.Trim(); query = query.Where(s => s.Gender == g); }
             if (!string.IsNullOrWhiteSpace(f.Q)) { var t = f.Q.Trim().ToLower(); query = query.Where(s => s.Name.ToLower().Contains(t) || (s.Email != null && s.Email.ToLower().Contains(t))); }
             return query;
@@ -96,6 +100,7 @@ namespace ElearningAPI.Controllers
             return Ok(new
             {
                 inst.Id, inst.Name, inst.JoinCode, inst.Seats, inst.EndsAt, inst.IsActive,
+                digestEnabled = await _db.InstitutionAdmins.Where(a => a.UserId == CurrentUserId()).Select(a => a.DigestEnabled).FirstOrDefaultAsync(),
                 members = await _db.Students.CountAsync(s => s.InstitutionId == id),
                 levels = inst.Levels.Select(l => new { l.LevelId, l.Level.Name, l.Level.System, l.Level.Order }).OrderBy(l => l.Order).ThenBy(l => l.Name).ToList(),
                 series = await _db.Series.AsNoTracking().Where(x => inst.Levels.Select(l => l.LevelId).Contains(x.LevelId))
@@ -112,7 +117,7 @@ namespace ElearningAPI.Controllers
             days = Math.Clamp(days, 1, 365);
             var since = DateTime.UtcNow.AddDays(-days);
             var members = await ApplyFilter(_db.Students.AsNoTracking().Where(s => s.InstitutionId == id), f)
-                .Select(s => new { s.Id, s.Name, s.ClassName, s.LevelId, s.LastActivityAt }).ToListAsync();
+                .Select(s => new { s.Id, s.Name, s.ClassName, s.LevelId, s.LastActivityAt, s.ConsentAt }).ToListAsync();
             var ids = members.Select(m => m.Id).ToList();
             var lastAct = await LastActivityAsync(ids);
             var scores = await _db.Scores.AsNoTracking().Where(x => ids.Contains(x.StudentId) && x.TakenAt >= since)
@@ -147,6 +152,7 @@ namespace ElearningAPI.Controllers
                 days, students = members.Count, activeStudents = active, quizzes = scores.Count,
                 average = Avg(scores.Select(x => x.Value)), totalMinutes = seconds / 60,
                 inactiveStudents = members.Count(m => lastAct[m.Id] == null || lastAct[m.Id] < since),
+                consentMissing = members.Count(m => m.ConsentAt == null),
                 bands, classes, bySubject, weekly,
             });
         }
@@ -164,7 +170,7 @@ namespace ElearningAPI.Controllers
         {
             var since = DateTime.UtcNow.AddDays(-days);
             var query = ApplyFilter(_db.Students.AsNoTracking().Where(s => s.InstitutionId == institutionId), f);
-            var members = await query.OrderBy(s => s.Name).Select(s => new { s.Id, s.Name, s.FirstName, s.Email, s.Phone, s.ClassName, s.LastActivityAt, s.CreatedAt }).ToListAsync();
+            var members = await query.OrderBy(s => s.Name).Select(s => new { s.Id, s.Name, s.FirstName, s.Email, s.Phone, s.ClassName, s.LastActivityAt, s.CreatedAt, s.ConsentAt, s.IsActive }).ToListAsync();
             var ids = members.Select(m => m.Id).ToList();
             var lastAct = await LastActivityAsync(ids);
             var scores = await _db.Scores.AsNoTracking().Where(x => ids.Contains(x.StudentId) && x.TakenAt >= since)
@@ -183,7 +189,7 @@ namespace ElearningAPI.Controllers
                     Id = m.Id, Name = m.Name, FirstName = m.FirstName, Email = m.Email, Phone = m.Phone, ClassName = m.ClassName,
                     Quizzes = mine.Count, Average = avg, Minutes = mine.Sum(x => x.TimeUsedSeconds ?? x.TimeUsedMinutes * 60) / 60,
                     Exams = ex.Count, ExamAverage = Avg(ex.Where(x => x.Average20 != null).Select(x => x.Average20!.Value)),
-                    LastActivity = last, Status = status,
+                    LastActivity = last, Status = status, Consent = m.ConsentAt != null, Suspended = !m.IsActive,
                 };
             }).Where(r => string.IsNullOrEmpty(f.Status) || r.Status == f.Status).ToList();
         }
@@ -204,6 +210,8 @@ namespace ElearningAPI.Controllers
             public DateTime? LastActivity { get; set; }
             /// <summary>ok, risk (moyenne &lt; 50 %), inactive (aucune activité depuis 14 jours).</summary>
             public string Status { get; set; } = "ok";
+            public bool Consent { get; set; }
+            public bool Suspended { get; set; }
         }
 
         /// <summary>Fiche détaillée d'un élève de l'établissement.</summary>
@@ -214,6 +222,7 @@ namespace ElearningAPI.Controllers
             if (id == null) return NotFound();
             var s = await _db.Students.AsNoTracking().FirstOrDefaultAsync(x => x.Id == studentId && x.InstitutionId == id);
             if (s == null) return NotFound("Élève introuvable dans votre établissement.");
+            await AuditAsync(id.Value, "view_student", s.Id, s.Name);
             days = Math.Clamp(days, 1, 365);
             var since = DateTime.UtcNow.AddDays(-days);
 
@@ -245,7 +254,7 @@ namespace ElearningAPI.Controllers
 
             return Ok(new
             {
-                profile = new { s.Id, s.Name, s.FirstName, s.Email, s.Phone, s.ClassName, s.CreatedAt, LastActivityAt = (await LastActivityAsync(new List<Guid> { studentId }))[studentId], s.LastConnectedAt },
+                profile = new { s.Id, s.Name, s.FirstName, s.Email, s.Phone, s.ClassName, s.CreatedAt, s.IsActive, consent = s.ConsentAt != null, consentAt = s.ConsentAt, consentNote = s.ConsentNote, LastActivityAt = (await LastActivityAsync(new List<Guid> { studentId }))[studentId], s.LastConnectedAt },
                 days,
                 summary = new
                 {
@@ -266,6 +275,123 @@ namespace ElearningAPI.Controllers
             });
         }
 
+        // -------- Actions sur les comptes élèves, consentement, journal, récapitulatif --------
+
+        private Guid? CurrentUserId() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var g) ? g : null;
+
+        private async Task AuditAsync(Guid institutionId, string action, Guid? studentId, string? studentName, string? detail = null)
+        {
+            var uid = CurrentUserId();
+            if (uid == null) return;
+            var name = await _db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.Name).FirstOrDefaultAsync() ?? "";
+            _db.SchoolAuditLogs.Add(new ElearningAPI.Models.Institutions.SchoolAuditLog
+            {
+                InstitutionId = institutionId, UserId = uid.Value, UserName = name, Action = action,
+                StudentId = studentId, StudentName = studentName, Detail = detail,
+            });
+            await _db.SaveChangesAsync();
+        }
+
+        private async Task<Student?> OwnStudentAsync(Guid institutionId, Guid studentId) =>
+            await _db.Students.FirstOrDefaultAsync(x => x.Id == studentId && x.InstitutionId == institutionId);
+
+        /// <summary>Génère un mot de passe provisoire (affiché une seule fois) ; l'élève devra le changer.</summary>
+        [HttpPost("students/{studentId:guid}/reset-password")]
+        public async Task<IActionResult> ResetPassword(Guid studentId)
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound();
+            var s = await OwnStudentAsync(id.Value, studentId);
+            if (s == null) return NotFound("Élève introuvable dans votre établissement.");
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == studentId);
+            if (user == null) return NotFound();
+            const string alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            var temp = new string(Enumerable.Range(0, 10).Select(_ => alphabet[System.Security.Cryptography.RandomNumberGenerator.GetInt32(alphabet.Length)]).ToArray()) + "7";
+            var hash = ElearningAPI.Helpers.PasswordHasher.Hash(temp);
+            user.PasswordHash = hash; s.PasswordHash = hash; user.MustChangePassword = true;
+            var tokens = await _db.RefreshTokens.Where(r => r.UserId == studentId && r.RevokedAt == null).ToListAsync();
+            foreach (var t in tokens) t.RevokedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+            await AuditAsync(id.Value, "reset_password", s.Id, s.Name);
+            return Ok(new { temporaryPassword = temp });
+        }
+
+        public class SuspendDto { public bool Suspended { get; set; } }
+
+        /// <summary>Suspend (ou rétablit) l'accès d'un élève de l'établissement. Réversible.</summary>
+        [HttpPost("students/{studentId:guid}/suspend")]
+        public async Task<IActionResult> Suspend(Guid studentId, SuspendDto dto)
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound();
+            var s = await OwnStudentAsync(id.Value, studentId);
+            if (s == null) return NotFound("Élève introuvable dans votre établissement.");
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == studentId);
+            s.IsActive = !dto.Suspended;
+            if (user != null) user.IsActive = !dto.Suspended;
+            if (dto.Suspended)
+                foreach (var t in await _db.RefreshTokens.Where(r => r.UserId == studentId && r.RevokedAt == null).ToListAsync()) t.RevokedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+            await AuditAsync(id.Value, dto.Suspended ? "suspend" : "reactivate", s.Id, s.Name);
+            return Ok(new { suspended = dto.Suspended });
+        }
+
+        public class ConsentDto { public bool Given { get; set; } public string? Note { get; set; } }
+
+        /// <summary>Enregistre (ou retire) le consentement de l'élève / de ses parents pour le suivi nominatif.</summary>
+        [HttpPut("students/{studentId:guid}/consent")]
+        public async Task<IActionResult> Consent(Guid studentId, ConsentDto dto)
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound();
+            var s = await OwnStudentAsync(id.Value, studentId);
+            if (s == null) return NotFound("Élève introuvable dans votre établissement.");
+            s.ConsentAt = dto.Given ? DateTime.UtcNow : null;
+            var note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
+            s.ConsentNote = dto.Given ? (note != null && note.Length > 200 ? note[..200] : note) : null;
+            await _db.SaveChangesAsync();
+            await AuditAsync(id.Value, dto.Given ? "consent_given" : "consent_removed", s.Id, s.Name, s.ConsentNote);
+            return Ok(new { consent = dto.Given, consentAt = s.ConsentAt, consentNote = s.ConsentNote });
+        }
+
+        /// <summary>Journal des consultations et actions de tous les administrateurs de l'établissement.</summary>
+        [HttpGet("audit")]
+        public async Task<IActionResult> Audit([FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+        {
+            var id = await InstitutionIdAsync();
+            if (id == null) return NotFound();
+            pageSize = Math.Clamp(pageSize, 10, 200); page = Math.Max(1, page);
+            var q = _db.SchoolAuditLogs.AsNoTracking().Where(a => a.InstitutionId == id);
+            var total = await q.CountAsync();
+            var items = await q.OrderByDescending(a => a.At).Skip((page - 1) * pageSize).Take(pageSize)
+                .Select(a => new { a.Id, a.At, a.UserName, a.Action, a.StudentId, a.StudentName, a.Detail }).ToListAsync();
+            return Ok(new { total, page, pageSize, items });
+        }
+
+        public class DigestDto { public bool Enabled { get; set; } }
+
+        /// <summary>Active ou coupe le récapitulatif hebdomadaire reçu par e-mail.</summary>
+        [HttpPut("digest")]
+        public async Task<IActionResult> SetDigest(DigestDto dto)
+        {
+            var uid = CurrentUserId();
+            var a = await _db.InstitutionAdmins.FirstOrDefaultAsync(x => x.UserId == uid);
+            if (a == null) return NotFound();
+            a.DigestEnabled = dto.Enabled;
+            await _db.SaveChangesAsync();
+            return Ok(new { enabled = a.DigestEnabled });
+        }
+
+        /// <summary>Envoie tout de suite le récapitulatif à l'administrateur connecté (aperçu).</summary>
+        [HttpPost("digest/send-now")]
+        public async Task<IActionResult> SendDigestNow([FromServices] ElearningAPI.Services.SchoolDigestService digest)
+        {
+            var uid = CurrentUserId();
+            if (uid == null) return Unauthorized();
+            var ok = await digest.SendToAsync(uid.Value, DateTime.UtcNow);
+            return ok ? Ok(new { sent = true }) : BadRequest("Envoi impossible : adresse e-mail absente ou service d'e-mail non configuré.");
+        }
+
         /// <summary>Export CSV (ouvrable dans Excel) de la liste des élèves.</summary>
         [HttpGet("students.csv")]
         public async Task<IActionResult> Export([FromQuery] SchoolFilter f, [FromQuery] int days = 30)
@@ -273,11 +399,12 @@ namespace ElearningAPI.Controllers
             var id = await InstitutionIdAsync();
             if (id == null) return NotFound();
             var rows = await BuildStudentRows(id.Value, Math.Clamp(days, 1, 365), f);
+            await AuditAsync(id.Value, "export_csv", null, null, $"{rows.Count} élève(s)");
             string C(string? v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
             string N(double? v) => v?.ToString("0.#", CultureInfo.InvariantCulture) ?? "";
-            var sb = new StringBuilder("Nom;Prénom;Classe;Email;Téléphone;Quiz;Moyenne %;Minutes;Examens blancs;Moyenne examens /20;Dernière activité;Statut\r\n");
+            var sb = new StringBuilder("Nom;Prénom;Classe;Email;Téléphone;Quiz;Moyenne %;Minutes;Examens blancs;Moyenne examens /20;Dernière activité;Statut;Consentement\r\n");
             foreach (var r in rows)
-                sb.Append(string.Join(';', C(r.Name), C(r.FirstName), C(r.ClassName), C(r.Email), C(r.Phone), r.Quizzes, N(r.Average), r.Minutes, r.Exams, N(r.ExamAverage), r.LastActivity?.ToString("yyyy-MM-dd") ?? "", r.Status)).Append("\r\n");
+                sb.Append(string.Join(';', C(r.Name), C(r.FirstName), C(r.ClassName), C(r.Email), C(r.Phone), r.Quizzes, N(r.Average), r.Minutes, r.Exams, N(r.ExamAverage), r.LastActivity?.ToString("yyyy-MM-dd") ?? "", r.Status, r.Consent ? "oui" : "non")).Append("\r\n");
             return File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "eleves.csv");
         }
     }

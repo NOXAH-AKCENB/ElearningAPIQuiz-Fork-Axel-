@@ -1,4 +1,4 @@
-using dotenv.net;
+﻿using dotenv.net;
 using ElearningAPI.Services;
 using ElearningAPI.Settings;
 using ElearningAPI.Helpers;
@@ -163,6 +163,8 @@ builder.Services.AddScoped<BadgeService>();
 builder.Services.AddScoped<InstitutionService>();
 builder.Services.AddScoped<PushService>();
 builder.Services.AddHostedService<ReminderService>();
+builder.Services.AddSingleton<SchoolDigestService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SchoolDigestService>());
 builder.Services.AddHttpClient<FapshiClient>();
 
 var app = builder.Build();

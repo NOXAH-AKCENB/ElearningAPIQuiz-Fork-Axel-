@@ -172,3 +172,12 @@ Supprimer un quiz le retire des examens ; supprimer un examen supprime ses compo
 **Révision espacée** — `GET /api/Quiz/review/today?limit=10` (élève). Une question ratée au moins une fois revient à intervalles croissants selon sa « boîte » (nombre de bonnes réponses d'affilée) : 1, 2, 4, 8, 16, 32 jours ; une erreur la ramène à la boîte 0, 5 réussites d'affilée la retirent (« maîtrisée »). Réponse : `due`, `upcoming`, `mastered`, `nextDue` et les questions dues (avec `box`, `chapterId`, `chapterName`). Les réponses passent par `POST /api/Quiz/answer` (aucun état en plus : tout se déduit de `QuestionAttempt`). `GET /api/Quiz/mistakes` renvoie aussi le chapitre.
 
 **Faible débit** — compression Brotli/gzip des réponses (`UseResponseCompression`) ; `Cache-Control` sur les images de questions (30 j, immutable) et les avatars (1 j).
+
+## Plan de révision, comptes école, journal (phases 10–11)
+**Plan de révision** — `GET /api/plan?date=AAAA-MM-JJ` (élève) : répartit les chapitres de la classe (chapitres faibles < 80 % d'abord, puis jamais travaillés) par semaine jusqu'à l'examen (prochain `ExamEvent` de la classe, ou `date`). Les dernières semaines sont réservées aux examens blancs. Avancement déduit des scores.
+
+**Mot de passe provisoire** — `User.MustChangePassword` (comptes école créés par l'admin, élèves dont le mot de passe est réinitialisé par l'école). `POST /api/Auth/change-password {currentPassword,newPassword}` ; l'API `api/school` répond 403 `PASSWORD_CHANGE_REQUIRED` tant qu'il n'est pas changé.
+
+**Espace école** (`api/school`) — `POST students/{id}/reset-password` (mot de passe provisoire affiché une fois), `POST students/{id}/suspend {suspended}`, `PUT students/{id}/consent {given,note}` + filtre `consent=given|missing`, `GET audit` (journal : consultations de fiches, exports, actions), `PUT digest {enabled}` / `POST digest/send-now` (récapitulatif hebdomadaire par e-mail le lundi, `SchoolDigestService`, réglages `SchoolDigest:Enabled`, `SchoolDigest:Hour`). Toutes ces actions sont limitées aux élèves de l'établissement et inscrites au journal.
+
+**Parrainage** — `GET /api/Referral/me` renvoie `publicUrl` (réglage `App:PublicUrl`) pour construire le lien partagé ; sinon le PWA utilise `VITE_PUBLIC_URL` puis l'adresse courante.

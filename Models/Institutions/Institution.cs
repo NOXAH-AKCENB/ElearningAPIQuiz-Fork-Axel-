@@ -52,6 +52,28 @@ namespace ElearningAPI.Models.Institutions
         public Guid InstitutionId { get; set; }
         public Institution Institution { get; set; } = default!;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        /// <summary>Reçoit le récapitulatif hebdomadaire par e-mail.</summary>
+        public bool DigestEnabled { get; set; } = true;
+        public DateTime? LastDigestAt { get; set; }
+    }
+
+    /// <summary>Journal des consultations et actions d'un administrateur d'établissement sur les données nominatives.</summary>
+    public class SchoolAuditLog
+    {
+        [Key]
+        public Guid Id { get; set; } = Guid.NewGuid();
+        public Guid InstitutionId { get; set; }
+        public Guid UserId { get; set; }
+        [MaxLength(150)]
+        public string UserName { get; set; } = "";
+        [MaxLength(40)]
+        public string Action { get; set; } = "";
+        public Guid? StudentId { get; set; }
+        [MaxLength(150)]
+        public string? StudentName { get; set; }
+        [MaxLength(300)]
+        public string? Detail { get; set; }
+        public DateTime At { get; set; } = DateTime.UtcNow;
     }
 
     /// <summary>Consultation d'une fiche de cours (les épreuves et quiz ont déjà leur propre historique).</summary>

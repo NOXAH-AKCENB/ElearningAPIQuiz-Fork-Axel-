@@ -1,4 +1,4 @@
-using ElearningAPI.DTOs;
+﻿using ElearningAPI.DTOs;
 using ElearningAPI.Helpers;
 using ElearningAPI.Models;
 using ElearningAPI.Services;
@@ -286,6 +286,7 @@ namespace ElearningAPI.Controllers
                     userType = user.UserType,
                     userId = user.Id,
                     expiresIn = 3600,
+                    mustChangePassword = user.MustChangePassword,
 
                     // Infos Student
                     name = student.Name,
