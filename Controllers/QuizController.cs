@@ -355,8 +355,10 @@ namespace ElearningAPI.Controllers
                     QuizTitle = q.Quiz.Title,
                     SubjectId = q.Quiz.SubjectId, SubjectName = q.Quiz.Subject.Name,
                     LevelId = q.Quiz.LevelId, LevelName = q.Quiz.Level.Name,
+                    ChapterId = q.Quiz.ChapterId,
                 })
                 .ToListAsync();
+            var chapterNames = await ChapterNamesAsync(questions.Select(q => q.ChapterId));
 
             var result = questions
                 .Select(q => new
@@ -373,6 +375,8 @@ namespace ElearningAPI.Controllers
                     subjectName = q.SubjectName,
                     levelId = q.LevelId,
                     levelName = q.LevelName,
+                    chapterId = q.ChapterId,
+                    chapterName = q.ChapterId != null && chapterNames.TryGetValue(q.ChapterId.Value, out var cn) ? cn : null,
                     lastAnswer = latest[q.Id].Last.Answer,
                     lastAnsweredAt = latest[q.Id].Last.AnsweredAt,
                     misses = latest[q.Id].Misses,
@@ -384,6 +388,83 @@ namespace ElearningAPI.Controllers
                 .OrderByDescending(x => x.lastAnsweredAt)
                 .ToList();
             return Ok(result);
+        }
+
+        private async Task<Dictionary<Guid, string>> ChapterNamesAsync(IEnumerable<Guid?> ids)
+        {
+            var list = ids.Where(i => i != null).Select(i => i!.Value).Distinct().ToList();
+            return list.Count == 0 ? new() : await _db.Chapters.AsNoTracking().Where(c => list.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name);
+        }
+
+        /// <summary>Intervalles de la révision espacée (jours) selon la « boîte » : nombre de bonnes réponses d'affilée.</summary>
+        internal static readonly int[] ReviewIntervals = { 1, 2, 4, 8, 16, 32 };
+
+        // -----------------------------
+        // GET /api/Quiz/review/today : révision espacée
+        // Une question ratée au moins une fois revient à intervalles croissants (1, 2, 4, 8, 16, 32 jours) tant
+        // qu'elle n'a pas été réussie 5 fois de suite ; une erreur la ramène au début.
+        // -----------------------------
+        [HttpGet("review/today")]
+        [Authorize]
+        public async Task<IActionResult> ReviewToday([FromQuery] int limit = 10)
+        {
+            var studentId = CurrentStudentId();
+            if (studentId == null) return Unauthorized();
+            limit = Math.Clamp(limit, 1, 30);
+
+            var attempts = await _db.QuestionAttempts.AsNoTracking()
+                .Where(a => a.StudentId == studentId)
+                .Select(a => new { a.QuestionId, a.IsCorrect, a.AnsweredAt })
+                .ToListAsync();
+            var now = DateTime.UtcNow;
+            var states = attempts.GroupBy(a => a.QuestionId).Select(g =>
+            {
+                var ord = g.OrderBy(a => a.AnsweredAt).ToList();
+                var streak = 0;
+                for (var i = ord.Count - 1; i >= 0 && ord[i].IsCorrect; i--) streak++;
+                var box = Math.Min(streak, ReviewIntervals.Length - 1);
+                var last = ord[^1].AnsweredAt;
+                return new { QuestionId = g.Key, EverWrong = ord.Any(a => !a.IsCorrect), Box = box, Last = last, Due = last.AddDays(ReviewIntervals[box]) };
+            }).Where(x => x.EverWrong).ToList();
+
+            var mastered = states.Count(x => x.Box >= ReviewIntervals.Length - 1);
+            var active = states.Where(x => x.Box < ReviewIntervals.Length - 1).ToList();
+            var dueStates = active.Where(x => x.Due <= now).OrderBy(x => x.Due).ToList();
+            var upcoming = active.Where(x => x.Due > now).ToList();
+
+            var pickIds = dueStates.Take(limit).Select(x => x.QuestionId).ToList();
+            var questions = await _db.Questions.AsNoTracking()
+                .Where(q => pickIds.Contains(q.Id) && q.Quiz.IsActive)
+                .Select(q => new
+                {
+                    q.Id, q.Statement, q.Options, q.Type, q.ImageUrl, q.Unit, q.QuizId,
+                    QuizTitle = q.Quiz.Title, SubjectId = q.Quiz.SubjectId, SubjectName = q.Quiz.Subject.Name,
+                    LevelId = q.Quiz.LevelId, LevelName = q.Quiz.Level.Name, ChapterId = q.Quiz.ChapterId,
+                }).ToListAsync();
+            var chapterNames = await ChapterNamesAsync(questions.Select(q => q.ChapterId));
+            var order = pickIds.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+            var items = questions.OrderBy(q => order[q.Id]).Select(q =>
+            {
+                var st = dueStates.First(x => x.QuestionId == q.Id);
+                return new
+                {
+                    questionId = q.Id, statement = q.Statement, options = q.Options, type = q.Type, imageUrl = q.ImageUrl, unit = q.Unit,
+                    quizId = q.QuizId, quizTitle = q.QuizTitle, subjectId = q.SubjectId, subjectName = q.SubjectName,
+                    levelId = q.LevelId, levelName = q.LevelName,
+                    chapterId = q.ChapterId,
+                    chapterName = q.ChapterId != null && chapterNames.TryGetValue(q.ChapterId.Value, out var cn) ? cn : null,
+                    box = st.Box, dueSince = st.Due,
+                };
+            }).ToList();
+
+            return Ok(new
+            {
+                due = dueStates.Count,
+                upcoming = upcoming.Count,
+                mastered,
+                nextDue = upcoming.Count > 0 ? upcoming.Min(x => x.Due) : (DateTime?)null,
+                items,
+            });
         }
 
         /// <summary>

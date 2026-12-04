@@ -57,6 +57,14 @@ if (builder.Configuration.GetValue("ReverseProxy:TrustForwardedHeaders", false))
 
 // Controllers
 builder.Services.AddControllers();
+// Faible débit : réponses JSON/texte compressées (Brotli puis gzip).
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProvider>();
+    o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
+});
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
 
 // JWT AUTH
 builder.Services.AddAuthentication(options =>
@@ -182,6 +190,7 @@ app.UseSwaggerUI(options =>
 });
 
 // CORS
+app.UseResponseCompression();
 app.UseCors("AllowAll");
 
 // Auth
@@ -196,7 +205,8 @@ Directory.CreateDirectory(avatarsPath);
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(avatarsPath),
-    RequestPath = "/Uploads/Avatars"
+    RequestPath = "/Uploads/Avatars",
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public, max-age=86400"
 });
 
 // Schémas des questions (images téléversées par l'admin ; noms de fichiers aléatoires).
@@ -205,7 +215,9 @@ Directory.CreateDirectory(questionImagesPath);
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(questionImagesPath),
-    RequestPath = "/Uploads/QuestionImages"
+    RequestPath = "/Uploads/QuestionImages",
+    // Noms de fichiers aléatoires : une image ne change jamais.
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public, max-age=2592000, immutable"
 });
 
 // API
