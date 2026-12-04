@@ -40,6 +40,39 @@ namespace ElearningAPI.Controllers
             });
         }
 
+        /// <summary>Filtres communs de l'espace établissement (tous facultatifs, cumulables).</summary>
+        public class SchoolFilter
+        {
+            /// <summary>Classes (ids séparés par des virgules).</summary>
+            public string? LevelIds { get; set; }
+            public Guid? SerieId { get; set; }
+            /// <summary>Sous-système : fr ou en.</summary>
+            public string? System { get; set; }
+            /// <summary>ok, risk ou inactive.</summary>
+            public string? Status { get; set; }
+            public string? Gender { get; set; }
+            public string? Q { get; set; }
+        }
+
+        private IQueryable<Student> ApplyFilter(IQueryable<Student> query, SchoolFilter f)
+        {
+            var levelIds = (f.LevelIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => Guid.TryParse(x, out var g) ? g : (Guid?)null).Where(g => g != null).Select(g => g!.Value).ToList();
+            if (levelIds.Count > 0) query = query.Where(s => s.LevelId != null && levelIds.Contains(s.LevelId.Value));
+            if (f.SerieId.HasValue) query = query.Where(s => s.SerieId == f.SerieId);
+            if (f.System == "fr" || f.System == "en")
+            {
+                var sys = f.System;
+                query = query.Where(s => s.LevelId != null && _db.Levels.Any(l => l.Id == s.LevelId && l.System == sys));
+            }
+            if (!string.IsNullOrWhiteSpace(f.Gender)) { var g = f.Gender.Trim(); query = query.Where(s => s.Gender == g); }
+            if (!string.IsNullOrWhiteSpace(f.Q)) { var t = f.Q.Trim().ToLower(); query = query.Where(s => s.Name.ToLower().Contains(t) || (s.Email != null && s.Email.ToLower().Contains(t))); }
+            return query;
+        }
+
+        private static string StatusOf(DateTime? last, double? avg) =>
+            last == null || last < DateTime.UtcNow.AddDays(-14) ? "inactive" : (avg != null && avg < 50 ? "risk" : "ok");
+
         private static double? Avg(IEnumerable<float> v) { var l = v.ToList(); return l.Count == 0 ? null : Math.Round(l.Average(), 1); }
 
         [HttpGet("me")]
@@ -52,24 +85,33 @@ namespace ElearningAPI.Controllers
             {
                 inst.Id, inst.Name, inst.JoinCode, inst.Seats, inst.EndsAt, inst.IsActive,
                 members = await _db.Students.CountAsync(s => s.InstitutionId == id),
-                levels = inst.Levels.Select(l => new { l.LevelId, l.Level.Name }).OrderBy(l => l.Name).ToList(),
+                levels = inst.Levels.Select(l => new { l.LevelId, l.Level.Name, l.Level.System, l.Level.Order }).OrderBy(l => l.Order).ThenBy(l => l.Name).ToList(),
+                series = await _db.Series.AsNoTracking().Where(x => inst.Levels.Select(l => l.LevelId).Contains(x.LevelId))
+                    .OrderBy(x => x.Order).ThenBy(x => x.Name).Select(x => new { x.Id, x.Name, x.LevelId }).ToListAsync(),
             });
         }
 
         /// <summary>Vue d'ensemble : indicateurs, classes, matières, répartition des niveaux, évolution hebdomadaire.</summary>
         [HttpGet("overview")]
-        public async Task<IActionResult> Overview([FromQuery] int days = 30)
+        public async Task<IActionResult> Overview([FromQuery] SchoolFilter f, [FromQuery] int days = 30)
         {
             var id = await InstitutionIdAsync();
             if (id == null) return NotFound();
             days = Math.Clamp(days, 1, 365);
             var since = DateTime.UtcNow.AddDays(-days);
-            var members = await _db.Students.AsNoTracking().Where(s => s.InstitutionId == id)
+            var members = await ApplyFilter(_db.Students.AsNoTracking().Where(s => s.InstitutionId == id), f)
                 .Select(s => new { s.Id, s.Name, s.ClassName, s.LevelId, s.LastActivityAt }).ToListAsync();
             var ids = members.Select(m => m.Id).ToList();
             var lastAct = await LastActivityAsync(ids);
             var scores = await _db.Scores.AsNoTracking().Where(x => ids.Contains(x.StudentId) && x.TakenAt >= since)
                 .Select(x => new { x.StudentId, x.Value, x.TakenAt, x.TimeUsedSeconds, x.TimeUsedMinutes, Subject = x.Quiz.Subject.Name }).ToListAsync();
+            if (!string.IsNullOrEmpty(f.Status))
+            {
+                var keep = members.Where(m => StatusOf(lastAct[m.Id], Avg(scores.Where(x => x.StudentId == m.Id).Select(x => x.Value))) == f.Status).ToList();
+                var keepIds = keep.Select(m => m.Id).ToHashSet();
+                members = keep;
+                scores = scores.Where(x => keepIds.Contains(x.StudentId)).ToList();
+            }
             var active = scores.Select(x => x.StudentId).Distinct().Count();
             var perStudent = members.Select(m => new { m.Id, avg = Avg(scores.Where(x => x.StudentId == m.Id).Select(x => x.Value)), n = scores.Count(x => x.StudentId == m.Id) }).ToList();
             var bands = new[]
@@ -99,19 +141,17 @@ namespace ElearningAPI.Controllers
 
         /// <summary>Liste détaillée des élèves, avec filtres et tri côté client.</summary>
         [HttpGet("students")]
-        public async Task<IActionResult> Students([FromQuery] int days = 30, [FromQuery] string? q = null, [FromQuery] Guid? levelId = null)
+        public async Task<IActionResult> Students([FromQuery] SchoolFilter f, [FromQuery] int days = 30)
         {
             var id = await InstitutionIdAsync();
             if (id == null) return NotFound();
-            return Ok(await BuildStudentRows(id.Value, Math.Clamp(days, 1, 365), q, levelId));
+            return Ok(await BuildStudentRows(id.Value, Math.Clamp(days, 1, 365), f));
         }
 
-        private async Task<List<StudentRow>> BuildStudentRows(Guid institutionId, int days, string? q, Guid? levelId)
+        private async Task<List<StudentRow>> BuildStudentRows(Guid institutionId, int days, SchoolFilter f)
         {
             var since = DateTime.UtcNow.AddDays(-days);
-            var query = _db.Students.AsNoTracking().Where(s => s.InstitutionId == institutionId);
-            if (levelId.HasValue) query = query.Where(s => s.LevelId == levelId);
-            if (!string.IsNullOrWhiteSpace(q)) { var t = q.Trim().ToLower(); query = query.Where(s => s.Name.ToLower().Contains(t) || (s.Email != null && s.Email.ToLower().Contains(t))); }
+            var query = ApplyFilter(_db.Students.AsNoTracking().Where(s => s.InstitutionId == institutionId), f);
             var members = await query.OrderBy(s => s.Name).Select(s => new { s.Id, s.Name, s.FirstName, s.Email, s.Phone, s.ClassName, s.LastActivityAt, s.CreatedAt }).ToListAsync();
             var ids = members.Select(m => m.Id).ToList();
             var lastAct = await LastActivityAsync(ids);
@@ -125,7 +165,7 @@ namespace ElearningAPI.Controllers
                 var ex = exams.Where(x => x.StudentId == m.Id).ToList();
                 var avg = Avg(mine.Select(x => x.Value));
                 var last = lastAct[m.Id];
-                var status = last == null || last < DateTime.UtcNow.AddDays(-14) ? "inactive" : (avg != null && avg < 50 ? "risk" : "ok");
+                var status = StatusOf(last, avg);
                 return new StudentRow
                 {
                     Id = m.Id, Name = m.Name, FirstName = m.FirstName, Email = m.Email, Phone = m.Phone, ClassName = m.ClassName,
@@ -133,7 +173,7 @@ namespace ElearningAPI.Controllers
                     Exams = ex.Count, ExamAverage = Avg(ex.Where(x => x.Average20 != null).Select(x => x.Average20!.Value)),
                     LastActivity = last, Status = status,
                 };
-            }).ToList();
+            }).Where(r => string.IsNullOrEmpty(f.Status) || r.Status == f.Status).ToList();
         }
 
         public class StudentRow
@@ -216,11 +256,11 @@ namespace ElearningAPI.Controllers
 
         /// <summary>Export CSV (ouvrable dans Excel) de la liste des élèves.</summary>
         [HttpGet("students.csv")]
-        public async Task<IActionResult> Export([FromQuery] int days = 30)
+        public async Task<IActionResult> Export([FromQuery] SchoolFilter f, [FromQuery] int days = 30)
         {
             var id = await InstitutionIdAsync();
             if (id == null) return NotFound();
-            var rows = await BuildStudentRows(id.Value, Math.Clamp(days, 1, 365), null, null);
+            var rows = await BuildStudentRows(id.Value, Math.Clamp(days, 1, 365), f);
             string C(string? v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
             string N(double? v) => v?.ToString("0.#", CultureInfo.InvariantCulture) ?? "";
             var sb = new StringBuilder("Nom;Prénom;Classe;Email;Téléphone;Quiz;Moyenne %;Minutes;Examens blancs;Moyenne examens /20;Dernière activité;Statut\r\n");
