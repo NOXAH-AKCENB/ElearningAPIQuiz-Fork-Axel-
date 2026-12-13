@@ -161,6 +161,7 @@ builder.Services.AddScoped<AccessService>();
 builder.Services.AddScoped<SubscriptionService>();
 builder.Services.AddScoped<BadgeService>();
 builder.Services.AddScoped<InstitutionService>();
+builder.Services.AddHttpClient<FcmClient>();
 builder.Services.AddScoped<PushService>();
 builder.Services.AddHostedService<ReminderService>();
 builder.Services.AddSingleton<SchoolDigestService>();

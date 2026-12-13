@@ -14,10 +14,11 @@ namespace ElearningAPI.Services
         private readonly AppDbContext _db;
         private readonly IConfiguration _config;
         private readonly ILogger<PushService> _log;
+        private readonly FcmClient _fcm;
         private static readonly SemaphoreSlim KeyLock = new(1, 1);
 
-        public PushService(AppDbContext db, IConfiguration config, ILogger<PushService> log)
-        { _db = db; _config = config; _log = log; }
+        public PushService(AppDbContext db, IConfiguration config, ILogger<PushService> log, FcmClient fcm)
+        { _db = db; _config = config; _log = log; _fcm = fcm; }
 
         public async Task<Keys> GetKeysAsync()
         {
@@ -47,13 +48,20 @@ namespace ElearningAPI.Services
             var subs = await _db.PushSubscriptions.Where(p => p.UserId == userId).ToListAsync();
             if (subs.Count == 0) return 0;
             var keys = await GetKeysAsync();
+            var sent = 0;
             var subject = _config["Push:Subject"] ?? "mailto:contact@topzenou.com";
             var details = new VapidDetails(subject, keys.PublicKey, keys.PrivateKey);
             var client = new WebPushClient();
             var payload = JsonSerializer.Serialize(new { title, body, url });
-            var sent = 0;
             foreach (var s in subs)
             {
+                if (s.Endpoint.StartsWith("fcm:"))
+                {
+                    var r = await _fcm.SendAsync(s.Endpoint[4..], title, body, url);
+                    if (r == FcmClient.Result.Sent) sent++;
+                    else if (r == FcmClient.Result.Unregistered) _db.PushSubscriptions.Remove(s);
+                    continue;
+                }
                 try
                 {
                     await client.SendNotificationAsync(new WebPush.PushSubscription(s.Endpoint, s.P256dh, s.Auth), payload, details);

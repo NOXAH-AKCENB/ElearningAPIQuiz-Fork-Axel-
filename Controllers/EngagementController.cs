@@ -167,6 +167,33 @@ namespace ElearningAPI.Controllers
             return NoContent();
         }
 
+        public class FcmTokenDto { public string Token { get; set; } = ""; }
+
+        // Application Android : jeton Firebase de l'appareil (stocké avec le préfixe « fcm: »).
+        [HttpPost("api/push/fcm-register")]
+        [Authorize(Roles = "Student")]
+        public async Task<IActionResult> FcmRegister(FcmTokenDto dto)
+        {
+            if (string.IsNullOrWhiteSpace(dto?.Token) || dto.Token.Length > 400) return BadRequest("Jeton de notification invalide.");
+            var userId = User.GetUserId()!.Value;
+            var endpoint = "fcm:" + dto.Token.Trim();
+            var existing = await _db.PushSubscriptions.FirstOrDefaultAsync(p => p.Endpoint == endpoint);
+            if (existing == null) _db.PushSubscriptions.Add(new PushSubscription { UserId = userId, Endpoint = endpoint, P256dh = "", Auth = "" });
+            else existing.UserId = userId;
+            await _db.SaveChangesAsync();
+            return NoContent();
+        }
+
+        [HttpPost("api/push/fcm-unregister")]
+        [Authorize(Roles = "Student")]
+        public async Task<IActionResult> FcmUnregister(FcmTokenDto dto)
+        {
+            var userId = User.GetUserId()!.Value;
+            var endpoint = "fcm:" + (dto?.Token ?? "").Trim();
+            await _db.PushSubscriptions.Where(p => p.UserId == userId && p.Endpoint == endpoint).ExecuteDeleteAsync();
+            return NoContent();
+        }
+
         [HttpPost("api/push/unsubscribe")]
         [Authorize(Roles = "Student")]
         public async Task<IActionResult> Unsubscribe(SubscribeDto dto)
