@@ -185,7 +185,10 @@ namespace ElearningAPI.Controllers
             if (path == null || !System.IO.File.Exists(path))
                 return NotFound("Fichier introuvable");
 
-            Response.Headers.CacheControl = "private, max-age=3600";
+            // Affichage seulement : le lien est signé, temporaire, et le fichier n'est jamais proposé en téléchargement.
+            Response.Headers.CacheControl = "private, no-store";
+            Response.Headers.ContentDisposition = "inline";
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
             return PhysicalFile(path, "application/pdf", enableRangeProcessing: true);
         }
 

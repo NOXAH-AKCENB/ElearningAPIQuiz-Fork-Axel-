@@ -37,5 +37,26 @@ namespace ElearningAPI.Models.School
         public bool IsPublished { get; set; } = true;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+        public List<LessonMedia> Media { get; set; } = new();
+    }
+
+    /// <summary>Support multimédia d'une fiche de cours : vidéo, audio, PDF, image ou lien vidéo externe.</summary>
+    public class LessonMedia
+    {
+        public const string Video = "video", Audio = "audio", Pdf = "pdf", Image = "image", Link = "link";
+
+        public Guid Id { get; set; } = Guid.NewGuid();
+        public Guid LessonId { get; set; }
+        public Lesson Lesson { get; set; } = default!;
+        public string Kind { get; set; } = Video;
+        public string Title { get; set; } = "";
+        /// <summary>Chemin « /Uploads/Lessons/… » (fichiers envoyés) ; jamais servi directement.</summary>
+        public string? FilePath { get; set; }
+        public string? ContentType { get; set; }
+        public long SizeBytes { get; set; }
+        /// <summary>Adresse d'intégration (YouTube / Vimeo) pour Kind = link.</summary>
+        public string? EmbedUrl { get; set; }
+        public int Order { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 }

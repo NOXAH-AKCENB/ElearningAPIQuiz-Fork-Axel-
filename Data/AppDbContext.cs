@@ -76,6 +76,7 @@ public class AppDbContext : DbContext
     // PHASE 4 : chapitres du programme et fiches de cours
     public DbSet<Chapter> Chapters { get; set; }
     public DbSet<Lesson> Lessons { get; set; }
+    public DbSet<LessonMedia> LessonMedia { get; set; }
 
 
 
@@ -239,6 +240,13 @@ public class AppDbContext : DbContext
             e.Property(l => l.Title).HasMaxLength(200);
             e.HasOne(l => l.Chapter).WithMany(c => c.Lessons).HasForeignKey(l => l.ChapterId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(l => new { l.ChapterId, l.Order });
+        });
+        modelBuilder.Entity<LessonMedia>(e =>
+        {
+            e.Property(m => m.Title).HasMaxLength(200);
+            e.Property(m => m.Kind).HasMaxLength(10);
+            e.HasOne(m => m.Lesson).WithMany(l => l.Media).HasForeignKey(m => m.LessonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(m => new { m.LessonId, m.Order });
         });
         modelBuilder.Entity<Quizzes>()
             .HasOne(q => q.Chapter).WithMany().HasForeignKey(q => q.ChapterId).OnDelete(DeleteBehavior.SetNull);

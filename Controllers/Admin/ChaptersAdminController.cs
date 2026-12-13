@@ -14,10 +14,12 @@ namespace ElearningAPI.Controllers.Admin
     {
         private const int MaxLessonLength = 30_000;
         private readonly AppDbContext _db;
+        private readonly IWebHostEnvironment _env;
 
-        public ChaptersAdminController(AppDbContext db)
+        public ChaptersAdminController(AppDbContext db, IWebHostEnvironment env)
         {
             _db = db;
+            _env = env;
         }
 
         public class ChapterDto
@@ -238,6 +240,7 @@ namespace ElearningAPI.Controllers.Admin
             var chapter = await _db.Chapters.FirstOrDefaultAsync(c => c.Id == id);
             if (chapter == null) return NotFound("Chapitre introuvable.");
             // Les fiches sont supprimées avec le chapitre ; les quiz restent, sans chapitre.
+            DeleteFiles(await _db.LessonMedia.Where(m => m.Lesson.ChapterId == id).Select(m => m.FilePath).ToListAsync());
             _db.Chapters.Remove(chapter);
             await _db.SaveChangesAsync();
             return Ok(new { message = "Chapitre supprimé" });
@@ -252,7 +255,7 @@ namespace ElearningAPI.Controllers.Admin
             var lessons = await _db.Lessons.AsNoTracking()
                 .Where(l => l.ChapterId == chapterId)
                 .OrderBy(l => l.Order).ThenBy(l => l.Title)
-                .Select(l => new { l.Id, l.Title, l.Content, l.Order, l.IsPublished, l.UpdatedAt })
+                .Select(l => new { l.Id, l.Title, l.Content, l.Order, l.IsPublished, l.UpdatedAt, media = l.Media.OrderBy(m => m.Order).ThenBy(m => m.CreatedAt).Select(m => new { m.Id, m.Kind, m.Title, m.SizeBytes, m.EmbedUrl }).ToList() })
                 .ToListAsync();
             return Ok(lessons);
         }
@@ -310,9 +313,143 @@ namespace ElearningAPI.Controllers.Admin
         {
             var lesson = await _db.Lessons.FirstOrDefaultAsync(l => l.Id == id);
             if (lesson == null) return NotFound("Fiche introuvable.");
+            DeleteFiles(await _db.LessonMedia.Where(m => m.LessonId == id).Select(m => m.FilePath).ToListAsync());
             _db.Lessons.Remove(lesson);
             await _db.SaveChangesAsync();
             return Ok(new { message = "Fiche supprimée" });
+        }
+
+        // ----- Médias des fiches (vidéo, audio, PDF, image, lien vidéo) -----
+
+        private static readonly Dictionary<string, (string Kind, string Mime, long Max)> Allowed = new()
+        {
+            [".mp4"] = (LessonMedia.Video, "video/mp4", 300L << 20), [".m4v"] = (LessonMedia.Video, "video/mp4", 300L << 20),
+            [".webm"] = (LessonMedia.Video, "video/webm", 300L << 20),
+            [".mp3"] = (LessonMedia.Audio, "audio/mpeg", 60L << 20), [".m4a"] = (LessonMedia.Audio, "audio/mp4", 60L << 20),
+            [".aac"] = (LessonMedia.Audio, "audio/aac", 60L << 20), [".ogg"] = (LessonMedia.Audio, "audio/ogg", 60L << 20),
+            [".wav"] = (LessonMedia.Audio, "audio/wav", 60L << 20),
+            [".pdf"] = (LessonMedia.Pdf, "application/pdf", 60L << 20),
+            [".png"] = (LessonMedia.Image, "image/png", 10L << 20), [".jpg"] = (LessonMedia.Image, "image/jpeg", 10L << 20),
+            [".jpeg"] = (LessonMedia.Image, "image/jpeg", 10L << 20), [".webp"] = (LessonMedia.Image, "image/webp", 10L << 20),
+        };
+
+        private void DeleteFiles(IEnumerable<string?> paths)
+        {
+            var root = Path.GetFullPath(Path.Combine(_env.ContentRootPath, "Uploads"));
+            foreach (var p in paths)
+            {
+                if (string.IsNullOrWhiteSpace(p)) continue;
+                try
+                {
+                    var full = Path.GetFullPath(Path.Combine(_env.ContentRootPath, p.TrimStart('/')));
+                    if (full.StartsWith(root + Path.DirectorySeparatorChar) && System.IO.File.Exists(full)) System.IO.File.Delete(full);
+                }
+                catch { /* fichier déjà absent ou verrouillé : sans conséquence */ }
+            }
+        }
+
+        private async Task<int> NextMediaOrder(Guid lessonId) =>
+            (await _db.LessonMedia.Where(m => m.LessonId == lessonId).Select(m => (int?)m.Order).MaxAsync() ?? 0) + 1;
+
+        // POST /api/admin/chapters/lessons/{id}/media (multipart : file, title)
+        [HttpPost("lessons/{id:guid}/media")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(320L << 20)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 320L << 20)]
+        public async Task<IActionResult> UploadMedia(Guid id, IFormFile file, [FromForm] string? title)
+        {
+            if (!await _db.Lessons.AnyAsync(l => l.Id == id)) return NotFound("Fiche introuvable.");
+            if (file == null || file.Length == 0) return BadRequest("Aucun fichier reçu.");
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!Allowed.TryGetValue(ext, out var rule))
+                return BadRequest("Format non accepté. Formats : MP4, WEBM (vidéo), MP3, M4A, AAC, OGG, WAV (audio), PDF, PNG, JPG, WEBP.");
+            if (file.Length > rule.Max) return BadRequest($"Fichier trop lourd ({rule.Max >> 20} Mo maximum pour ce format).");
+
+            // Contrôle du contenu réel pour les formats dont l'en-tête est simple.
+            var head = new byte[12];
+            await using (var rs = file.OpenReadStream()) { _ = await rs.ReadAsync(head, 0, head.Length); }
+            bool Is(params byte[] sig) => head.Take(sig.Length).SequenceEqual(sig);
+            var ok = rule.Kind switch
+            {
+                LessonMedia.Pdf => Is(0x25, 0x50, 0x44, 0x46),
+                LessonMedia.Image => ext == ".png" ? Is(0x89, 0x50, 0x4E, 0x47) : ext == ".webp" ? Is(0x52, 0x49, 0x46, 0x46) : Is(0xFF, 0xD8),
+                _ => true,
+            };
+            if (!ok) return BadRequest("Le contenu du fichier ne correspond pas à son format.");
+
+            var dir = Path.Combine(_env.ContentRootPath, "Uploads", "Lessons");
+            Directory.CreateDirectory(dir);
+            var name = $"{Guid.NewGuid():N}{ext}";
+            await using (var fs = System.IO.File.Create(Path.Combine(dir, name))) await file.CopyToAsync(fs);
+
+            var media = new LessonMedia
+            {
+                LessonId = id, Kind = rule.Kind, ContentType = rule.Mime, SizeBytes = file.Length,
+                FilePath = $"/Uploads/Lessons/{name}",
+                Title = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(file.FileName) : title.Trim(),
+                Order = await NextMediaOrder(id),
+            };
+            if (media.Title.Length > 200) media.Title = media.Title[..200];
+            _db.LessonMedia.Add(media);
+            await _db.SaveChangesAsync();
+            return Ok(new { media.Id, media.Kind, media.Title, media.SizeBytes });
+        }
+
+        public class MediaLinkDto { public string Url { get; set; } = ""; public string? Title { get; set; } }
+
+        /// <summary>YouTube / Vimeo uniquement : renvoie l'adresse d'intégration, ou null.</summary>
+        public static string? ToEmbedUrl(string raw)
+        {
+            if (!Uri.TryCreate((raw ?? "").Trim(), UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return null;
+            var host = u.Host.ToLowerInvariant();
+            var idRx = new System.Text.RegularExpressions.Regex("^[A-Za-z0-9_-]{6,20}$");
+            if (host is "www.youtube.com" or "youtube.com" or "m.youtube.com")
+            {
+                var q = System.Web.HttpUtility.ParseQueryString(u.Query)["v"];
+                if (q != null && idRx.IsMatch(q)) return $"https://www.youtube-nocookie.com/embed/{q}";
+                var parts = u.AbsolutePath.Trim('/').Split('/');
+                if (parts.Length == 2 && parts[0] is "embed" or "shorts" && idRx.IsMatch(parts[1])) return $"https://www.youtube-nocookie.com/embed/{parts[1]}";
+            }
+            if (host == "youtu.be")
+            {
+                var id = u.AbsolutePath.Trim('/');
+                if (idRx.IsMatch(id)) return $"https://www.youtube-nocookie.com/embed/{id}";
+            }
+            if (host is "vimeo.com" or "www.vimeo.com" or "player.vimeo.com")
+            {
+                var last = u.AbsolutePath.Trim('/').Split('/').LastOrDefault() ?? "";
+                if (last.Length is > 0 and < 15 && last.All(char.IsDigit)) return $"https://player.vimeo.com/video/{last}";
+            }
+            return null;
+        }
+
+        // POST /api/admin/chapters/lessons/{id}/media-link { url, title }
+        [HttpPost("lessons/{id:guid}/media-link")]
+        public async Task<IActionResult> AddMediaLink(Guid id, MediaLinkDto dto)
+        {
+            if (!await _db.Lessons.AnyAsync(l => l.Id == id)) return NotFound("Fiche introuvable.");
+            var embed = ToEmbedUrl(dto.Url);
+            if (embed == null) return BadRequest("Lien non reconnu : seuls les liens YouTube et Vimeo (https) sont acceptés.");
+            var media = new LessonMedia
+            {
+                LessonId = id, Kind = LessonMedia.Link, EmbedUrl = embed,
+                Title = string.IsNullOrWhiteSpace(dto.Title) ? "Vidéo en ligne" : dto.Title.Trim()[..Math.Min(200, dto.Title.Trim().Length)],
+                Order = await NextMediaOrder(id),
+            };
+            _db.LessonMedia.Add(media);
+            await _db.SaveChangesAsync();
+            return Ok(new { media.Id, media.Kind, media.Title, media.EmbedUrl });
+        }
+
+        [HttpDelete("lessons/media/{mediaId:guid}")]
+        public async Task<IActionResult> DeleteMedia(Guid mediaId)
+        {
+            var m = await _db.LessonMedia.FirstOrDefaultAsync(x => x.Id == mediaId);
+            if (m == null) return NotFound("Média introuvable.");
+            DeleteFiles(new[] { m.FilePath });
+            _db.LessonMedia.Remove(m);
+            await _db.SaveChangesAsync();
+            return Ok(new { message = "Média supprimé" });
         }
     }
 }

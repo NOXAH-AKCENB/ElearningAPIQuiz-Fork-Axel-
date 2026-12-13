@@ -1076,6 +1076,50 @@ namespace ElearningAPI.Migrations
                     b.ToTable("Lessons");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.School.LessonMedia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContentType")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EmbedUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FilePath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LessonId", "Order");
+
+                    b.ToTable("LessonMedia");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.School.Level", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1720,6 +1764,17 @@ namespace ElearningAPI.Migrations
                     b.Navigation("Chapter");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.School.LessonMedia", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.School.Lesson", "Lesson")
+                        .WithMany("Media")
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Lesson");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.School.Serie", b =>
                 {
                     b.HasOne("ElearningAPI.Models.School.Level", "Level")
@@ -1805,6 +1860,11 @@ namespace ElearningAPI.Migrations
             modelBuilder.Entity("ElearningAPI.Models.School.Chapter", b =>
                 {
                     b.Navigation("Lessons");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.School.Lesson", b =>
+                {
+                    b.Navigation("Media");
                 });
 #pragma warning restore 612, 618
         }

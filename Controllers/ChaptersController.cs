@@ -48,11 +48,15 @@ namespace ElearningAPI.Controllers
     {
         private readonly AppDbContext _db;
         private readonly AccessService _access;
+        private readonly IConfiguration _config;
+        private readonly IWebHostEnvironment _env;
 
-        public ChaptersController(AppDbContext db, AccessService access)
+        public ChaptersController(AppDbContext db, AccessService access, IConfiguration config, IWebHostEnvironment env)
         {
             _db = db;
             _access = access;
+            _config = config;
+            _env = env;
         }
 
         private object LockedError() => new { code = AccessService.CodeFiliereLocked, message = "Ce contenu appartient à une autre filière." };
@@ -188,7 +192,33 @@ namespace ElearningAPI.Controllers
                 await _db.SaveChangesAsync();
             }
 
-            return Ok(new { lesson, siblings });
+            var media = (await _db.LessonMedia.AsNoTracking()
+                .Where(m => m.LessonId == id)
+                .OrderBy(m => m.Order).ThenBy(m => m.CreatedAt)
+                .ToListAsync())
+                .Select(m => new
+                {
+                    m.Id, m.Kind, m.Title, m.SizeBytes,
+                    url = m.Kind == LessonMedia.Link ? m.EmbedUrl : MediaLinks.Create(m.Id, _config),
+                }).ToList();
+
+            return Ok(new { lesson, siblings, media });
+        }
+
+        // GET /api/lessons/media/{id}/file?exp=&sig= : média d'une fiche via lien signé (lecture seule, jamais en téléchargement).
+        [HttpGet("api/lessons/media/{id:guid}/file")]
+        public async Task<IActionResult> GetMediaFile(Guid id, [FromQuery] long exp, [FromQuery] string? sig)
+        {
+            if (!MediaLinks.Verify(id, exp, sig, _config)) return StatusCode(StatusCodes.Status403Forbidden, "Lien expiré ou invalide.");
+            var m = await _db.LessonMedia.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (m?.FilePath == null) return NotFound("Fichier introuvable");
+            var root = Path.GetFullPath(Path.Combine(_env.ContentRootPath, "Uploads"));
+            var path = Path.GetFullPath(Path.Combine(_env.ContentRootPath, m.FilePath.TrimStart('/')));
+            if (!path.StartsWith(root + Path.DirectorySeparatorChar) || !System.IO.File.Exists(path)) return NotFound("Fichier introuvable");
+            Response.Headers.CacheControl = "private, no-store";
+            Response.Headers.ContentDisposition = "inline";
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return PhysicalFile(path, m.ContentType ?? "application/octet-stream", enableRangeProcessing: true);
         }
 
         /// <summary>
