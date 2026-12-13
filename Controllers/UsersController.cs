@@ -110,17 +110,9 @@ namespace ElearningAPI.Controllers
             return Ok(allUsers);
         }
 
-        // ----------------------------------------------------
-        // 2. DELETE USER (ADMIN)
-        // ----------------------------------------------------
-        [HttpDelete("{id}")]
-        [Authorize(Roles = "Admin")]
-        public async Task<IActionResult> DeleteUser(Guid id)
+        /// <summary>Efface un compte et ses données personnelles. Renvoie (trouvé, était élève).</summary>
+        private async Task<(bool, bool)> EraseAccountAsync(Guid id)
         {
-            // Empêcher un admin de supprimer son propre compte
-            if (User.GetUserId() == id)
-                return BadRequest("You cannot delete your own admin account.");
-
             // Un même compte existe dans Users ET dans Students ou Admins :
             // il faut supprimer toutes les lignes.
             var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
@@ -128,7 +120,7 @@ namespace ElearningAPI.Controllers
             var admin = await _context.Admins.FirstOrDefaultAsync(a => a.Id == id);
 
             if (user == null && student == null && admin == null)
-                return NotFound("User not found");
+                return (false, false);
 
             // Données personnelles liées au compte (phase 1 PWA)
             _context.Favorites.RemoveRange(_context.Favorites.Where(f => f.UserId == id));
@@ -145,9 +137,47 @@ namespace ElearningAPI.Controllers
 
             await _context.SaveChangesAsync();
 
+            return (true, student != null);
+        }
+
+        public class DeleteMeDto { public string Password { get; set; } = ""; }
+
+        // ----------------------------------------------------
+        // DELETE MY ACCOUNT (élève, exigé par Google Play)
+        // ----------------------------------------------------
+        [HttpPost("me/delete")]
+        [Authorize]
+        [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("auth")]
+        public async Task<IActionResult> DeleteMyAccount(DeleteMeDto dto)
+        {
+            var id = User.GetUserId() ?? Guid.Empty;
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return Unauthorized();
+            if (!await _context.Students.AnyAsync(s => s.Id == id))
+                return BadRequest("Les comptes administrateur et établissement se suppriment en contactant le support.");
+            if (!PasswordHasher.Verify(user.PasswordHash, dto?.Password ?? ""))
+                return BadRequest("Mot de passe incorrect.");
+            await EraseAccountAsync(id);
+            return Ok(new { message = "Compte supprimé." });
+        }
+
+        // ----------------------------------------------------
+        // 2. DELETE USER (ADMIN)
+        // ----------------------------------------------------
+        [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> DeleteUser(Guid id)
+        {
+            // Empêcher un admin de supprimer son propre compte
+            if (User.GetUserId() == id)
+                return BadRequest("You cannot delete your own admin account.");
+
+            var (found, wasStudent) = await EraseAccountAsync(id);
+            if (!found) return NotFound("User not found");
+
             return Ok(new
             {
-                message = student != null ? "Student deleted successfully" : "Admin user deleted successfully"
+                message = wasStudent ? "Student deleted successfully" : "Admin user deleted successfully"
             });
         }
 
