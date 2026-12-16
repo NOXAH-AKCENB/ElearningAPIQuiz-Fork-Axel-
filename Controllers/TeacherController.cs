@@ -30,6 +30,10 @@ namespace ElearningAPI.Controllers
 
         private async Task LogAsync(TeacherClass c, string action, string? detail = null)
         {
+            // Une même consultation répétée en peu de temps n'est consignée qu'une fois (journal lisible pour l'élève).
+            var since = DateTime.UtcNow.AddMinutes(-30);
+            var dup = await _db.TeacherAccessLogs.AnyAsync(l => l.TeacherId == Me && l.ClassId == c.Id && l.Action == action && l.Detail == detail && l.At >= since);
+            if (dup) return;
             var name = await _db.Users.Where(u => u.Id == Me).Select(u => u.Name).FirstOrDefaultAsync() ?? "";
             _db.TeacherAccessLogs.Add(new TeacherAccessLog
             {
