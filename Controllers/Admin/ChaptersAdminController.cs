@@ -246,6 +246,63 @@ namespace ElearningAPI.Controllers.Admin
             return Ok(new { message = "Chapitre supprimé" });
         }
 
+        // ----- Parcours du cours (étapes ordonnées, tests à seuil, déblocage progressif) -----
+
+        /// <summary>Étapes actuelles + fiches et quiz du chapitre que l'on peut ajouter.</summary>
+        [HttpGet("{chapterId:guid}/course")]
+        public async Task<IActionResult> GetCourse(Guid chapterId)
+        {
+            var chapter = await _db.Chapters.AsNoTracking().Where(c => c.Id == chapterId).Select(c => new { c.Id, c.IsSequential }).FirstOrDefaultAsync();
+            if (chapter == null) return NotFound("Chapitre introuvable.");
+            var activities = await _db.ChapterActivities.AsNoTracking().Where(a => a.ChapterId == chapterId).OrderBy(a => a.Order)
+                .Select(a => new
+                {
+                    a.Id, a.Kind, refId = a.LessonId ?? a.QuizId, a.Required, a.PassMark,
+                    title = a.LessonId != null ? a.Lesson!.Title : a.Quiz!.Title,
+                    published = a.LessonId != null ? a.Lesson!.IsPublished : a.Quiz!.IsActive,
+                }).ToListAsync();
+            var lessons = await _db.Lessons.AsNoTracking().Where(l => l.ChapterId == chapterId).OrderBy(l => l.Order).ThenBy(l => l.Title)
+                .Select(l => new { l.Id, l.Title, published = l.IsPublished }).ToListAsync();
+            var quizzes = await _db.Quizzes.AsNoTracking().Where(q => q.ChapterId == chapterId && q.OwnerTeacherId == null).OrderBy(q => q.Title.ToLower())
+                .Select(q => new { q.Id, q.Title, published = q.IsActive, questionsCount = q.Questions.Count }).ToListAsync();
+            return Ok(new { isSequential = chapter.IsSequential, activities, lessons, quizzes });
+        }
+
+        public class CourseItemDto { public string Kind { get; set; } = ""; public Guid RefId { get; set; } public bool Required { get; set; } = true; public int PassMark { get; set; } = CourseRules.DefaultPassMark; }
+        public class CourseDto { public bool IsSequential { get; set; } public List<CourseItemDto> Activities { get; set; } = new(); }
+
+        /// <summary>Remplace tout le parcours : l'ordre de la liste est l'ordre des étapes.</summary>
+        [HttpPut("{chapterId:guid}/course")]
+        public async Task<IActionResult> SaveCourse(Guid chapterId, CourseDto dto)
+        {
+            var chapter = await _db.Chapters.FirstOrDefaultAsync(c => c.Id == chapterId);
+            if (chapter == null) return NotFound("Chapitre introuvable.");
+            var items = dto.Activities ?? new();
+            var error = CourseRules.Validate(items.Select(i => (i.Kind, i.PassMark)).ToList());
+            if (error != null) return BadRequest(error);
+            if (items.GroupBy(i => (i.Kind == ChapterActivity.KindLesson, i.RefId)).Any(g => g.Count() > 1)) return BadRequest("Une étape ne peut figurer qu'une fois dans le cours.");
+            var lessonIds = items.Where(i => i.Kind == ChapterActivity.KindLesson).Select(i => i.RefId).ToList();
+            var quizIds = items.Where(i => i.Kind != ChapterActivity.KindLesson).Select(i => i.RefId).ToList();
+            if (await _db.Lessons.CountAsync(l => l.ChapterId == chapterId && lessonIds.Contains(l.Id)) != lessonIds.Count) return BadRequest("Une fiche n'appartient pas à ce chapitre.");
+            if (await _db.Quizzes.CountAsync(q => q.ChapterId == chapterId && q.OwnerTeacherId == null && quizIds.Contains(q.Id)) != quizIds.Count)
+                return BadRequest("Un quiz n'est pas rattaché à ce chapitre (rattache-le depuis la fiche du quiz).");
+
+            await _db.ChapterActivities.Where(a => a.ChapterId == chapterId).ExecuteDeleteAsync();
+            var order = 0;
+            foreach (var i in items)
+            {
+                var isLesson = i.Kind == ChapterActivity.KindLesson;
+                _db.ChapterActivities.Add(new ChapterActivity
+                {
+                    ChapterId = chapterId, Kind = i.Kind, LessonId = isLesson ? i.RefId : null, QuizId = isLesson ? null : i.RefId,
+                    Order = ++order, Required = i.Required, PassMark = i.Kind == ChapterActivity.KindTest ? i.PassMark : CourseRules.DefaultPassMark,
+                });
+            }
+            chapter.IsSequential = dto.IsSequential;
+            await _db.SaveChangesAsync();
+            return Ok(new { count = items.Count });
+        }
+
         // ----- Fiches de cours -----
 
         [HttpGet("{chapterId:guid}/lessons")]

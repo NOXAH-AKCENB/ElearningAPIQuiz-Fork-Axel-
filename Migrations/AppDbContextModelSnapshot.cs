@@ -1141,6 +1141,9 @@ namespace ElearningAPI.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsSequential")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid>("LevelId")
                         .HasColumnType("TEXT");
 
@@ -1170,6 +1173,46 @@ namespace ElearningAPI.Migrations
                         .IsUnique();
 
                     b.ToTable("Chapters");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.School.ChapterActivity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ChapterId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LessonId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PassMark")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("QuizId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LessonId");
+
+                    b.HasIndex("QuizId");
+
+                    b.HasIndex("ChapterId", "Order");
+
+                    b.ToTable("ChapterActivities");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.School.Lesson", b =>
@@ -1207,6 +1250,26 @@ namespace ElearningAPI.Migrations
                     b.HasIndex("ChapterId", "Order");
 
                     b.ToTable("Lessons");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.School.LessonCompletion", b =>
+                {
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("StudentId", "LessonId");
+
+                    b.HasIndex("LessonId");
+
+                    b.HasIndex("StudentId", "CompletedAt");
+
+                    b.ToTable("LessonCompletions");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.School.LessonMedia", b =>
@@ -1935,6 +1998,31 @@ namespace ElearningAPI.Migrations
                     b.Navigation("Subject");
                 });
 
+            modelBuilder.Entity("ElearningAPI.Models.School.ChapterActivity", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.School.Chapter", "Chapter")
+                        .WithMany("Activities")
+                        .HasForeignKey("ChapterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ElearningAPI.Models.School.Lesson", "Lesson")
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("ElearningAPI.Models.Quiz.Quizzes", "Quiz")
+                        .WithMany()
+                        .HasForeignKey("QuizId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Chapter");
+
+                    b.Navigation("Lesson");
+
+                    b.Navigation("Quiz");
+                });
+
             modelBuilder.Entity("ElearningAPI.Models.School.Lesson", b =>
                 {
                     b.HasOne("ElearningAPI.Models.School.Chapter", "Chapter")
@@ -1944,6 +2032,17 @@ namespace ElearningAPI.Migrations
                         .IsRequired();
 
                     b.Navigation("Chapter");
+                });
+
+            modelBuilder.Entity("ElearningAPI.Models.School.LessonCompletion", b =>
+                {
+                    b.HasOne("ElearningAPI.Models.School.Lesson", "Lesson")
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Lesson");
                 });
 
             modelBuilder.Entity("ElearningAPI.Models.School.LessonMedia", b =>
@@ -2048,6 +2147,8 @@ namespace ElearningAPI.Migrations
 
             modelBuilder.Entity("ElearningAPI.Models.School.Chapter", b =>
                 {
+                    b.Navigation("Activities");
+
                     b.Navigation("Lessons");
                 });
 

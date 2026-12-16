@@ -156,6 +156,8 @@ namespace ElearningAPI.Controllers
             var decision = await QuizAccessAsync(quiz.Id, quiz.LevelId, register: true, quiz.SerieId);
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
+            if (CurrentStudentId() is { } sid && await CourseRules.IsLockedAsync(_db, sid, null, quiz.Id))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "ACTIVITY_LOCKED", message = "Termine d'abord les étapes précédentes du cours." });
 
             return Ok(new QuizStartDto
             {
@@ -251,6 +253,9 @@ namespace ElearningAPI.Controllers
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
+            if (CurrentStudentId() is { } lockedSid && await CourseRules.IsLockedAsync(_db, lockedSid, null, quiz.Id))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "ACTIVITY_LOCKED", message = "Termine d'abord les étapes précédentes du cours." });
+
             var corrections = BuildCorrections(quiz.Questions, dto.Answers);
             int correct = corrections.Count(c => c.IsCorrect);
             int wrong = corrections.Count - correct;
@@ -265,6 +270,7 @@ namespace ElearningAPI.Controllers
             Guid? scoreId = null;
             float? examScore20 = null;
             List<object> newBadges = new();
+            object? course = null;
 
             if (isStudent)
             {
@@ -305,6 +311,7 @@ namespace ElearningAPI.Controllers
                     examScore20 = await ExamAttempts.RecordAsync(_db, userId!.Value, dto.ExamAttemptId.Value, quiz.Id, score.Id, scoreValue);
                     if (examScore20 != null) await _db.SaveChangesAsync();
                 }
+                course = await CourseInfoAsync(quiz.Id, userId!.Value, scoreValue);
                 newBadges = (await _badges.EvaluateAsync(userId!.Value)).Select(b => (object)new { b.Code, b.Title, b.Description, b.Icon }).ToList();
             }
 
@@ -319,8 +326,27 @@ namespace ElearningAPI.Controllers
                 score = scoreValue,
                 scoreId,
                 questionsCount = quiz.Questions.Count,
+                course,
                 corrections
             });
+        }
+
+        /// <summary>Si le quiz est une étape d'un cours : réussite (seuil), achèvement du cours et étape suivante.</summary>
+        private async Task<object?> CourseInfoAsync(Guid quizId, Guid studentId, float scoreValue)
+        {
+            var act = await _db.ChapterActivities.AsNoTracking().Where(a => a.QuizId == quizId)
+                .Select(a => new { a.Id, a.ChapterId, a.Kind, a.PassMark, ChapterName = a.Chapter.Name }).FirstOrDefaultAsync();
+            if (act == null) return null;
+            var state = await CourseRules.LoadAsync(_db, act.ChapterId, studentId);
+            if (state == null) return null;
+            var next = state.Activities.FirstOrDefault(x => x.Id == state.NextActivityId);
+            return new
+            {
+                chapterId = act.ChapterId, chapterName = act.ChapterName, kind = act.Kind, passMark = act.PassMark,
+                passed = act.Kind != ElearningAPI.Models.School.ChapterActivity.KindTest || scoreValue >= act.PassMark,
+                completed = state.Completed, percent = state.Percent,
+                next = next == null ? null : new { kind = next.Kind, refId = next.RefId, title = next.Title },
+            };
         }
 
         private Guid? CurrentStudentId() =>

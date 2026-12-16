@@ -82,6 +82,8 @@ public class AppDbContext : DbContext
     public DbSet<Chapter> Chapters { get; set; }
     public DbSet<Lesson> Lessons { get; set; }
     public DbSet<LessonMedia> LessonMedia { get; set; }
+    public DbSet<ChapterActivity> ChapterActivities { get; set; }
+    public DbSet<LessonCompletion> LessonCompletions { get; set; }
 
 
 
@@ -245,6 +247,21 @@ public class AppDbContext : DbContext
             e.Property(l => l.Title).HasMaxLength(200);
             e.HasOne(l => l.Chapter).WithMany(c => c.Lessons).HasForeignKey(l => l.ChapterId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(l => new { l.ChapterId, l.Order });
+        });
+        modelBuilder.Entity<ChapterActivity>(e =>
+        {
+            e.Property(a => a.Kind).HasMaxLength(10);
+            e.HasOne(a => a.Chapter).WithMany(c => c.Activities).HasForeignKey(a => a.ChapterId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Lesson).WithMany().HasForeignKey(a => a.LessonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Quiz).WithMany().HasForeignKey(a => a.QuizId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(a => new { a.ChapterId, a.Order });
+            e.HasIndex(a => a.QuizId);
+        });
+        modelBuilder.Entity<LessonCompletion>(e =>
+        {
+            e.HasKey(c => new { c.StudentId, c.LessonId });
+            e.HasOne(c => c.Lesson).WithMany().HasForeignKey(c => c.LessonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(c => new { c.StudentId, c.CompletedAt });
         });
         modelBuilder.Entity<LessonMedia>(e =>
         {

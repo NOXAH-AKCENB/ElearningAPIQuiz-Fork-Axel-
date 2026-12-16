@@ -155,6 +155,7 @@ namespace ElearningAPI.Controllers
                 chapter.Id, chapter.Name, chapter.Description, chapter.Order,
                 chapter.SubjectId, chapter.SubjectName, chapter.LevelId, chapter.LevelName, chapter.SerieId, chapter.SerieName,
                 lessons, quizzes, progress,
+                course = await CourseRules.LoadAsync(_db, id, viewer.Student?.Id),
             });
         }
 
@@ -180,6 +181,9 @@ namespace ElearningAPI.Controllers
             if ((visible != null && !visible.Contains(lesson.LevelId)) || !_access.CanSeeSerie(viewer, lesson.LevelId, lesson.SerieId))
                 return StatusCode(StatusCodes.Status403Forbidden, LockedError());
 
+            if (viewer.Student != null && await CourseRules.IsLockedAsync(_db, viewer.Student.Id, id, null))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "ACTIVITY_LOCKED", message = "Termine d'abord les étapes précédentes du cours.", chapterId = lesson.ChapterId });
+
             var siblings = await _db.Lessons.AsNoTracking()
                 .Where(l => l.ChapterId == lesson.ChapterId && l.IsPublished)
                 .OrderBy(l => l.Order).ThenBy(l => l.Title)
@@ -202,7 +206,32 @@ namespace ElearningAPI.Controllers
                     url = m.Kind == LessonMedia.Link ? m.EmbedUrl : MediaLinks.Create(m.Id, _config),
                 }).ToList();
 
-            return Ok(new { lesson, siblings, media });
+            var course = await CourseRules.LoadAsync(_db, lesson.ChapterId, viewer.Student?.Id);
+            var completed = viewer.Student != null && await _db.LessonCompletions.AnyAsync(c => c.StudentId == viewer.Student.Id && c.LessonId == id);
+            return Ok(new { lesson, siblings, media, course, completed });
+        }
+
+        // POST /api/lessons/{id}/complete : l'élève marque la fiche comme terminée ; renvoie l'état du cours.
+        [HttpPost("api/lessons/{id:guid}/complete")]
+        [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Student")]
+        public async Task<IActionResult> CompleteLesson(Guid id)
+        {
+            var viewer = await _access.GetViewerAsync(HttpContext);
+            if (viewer.Student == null) return Forbid();
+            var lesson = await _db.Lessons.AsNoTracking().Where(l => l.Id == id && l.IsPublished)
+                .Select(l => new { l.ChapterId, l.Chapter.LevelId, l.Chapter.SerieId }).FirstOrDefaultAsync();
+            if (lesson == null) return NotFound("Fiche introuvable.");
+            var visible = _access.VisibleLevels(viewer);
+            if ((visible != null && !visible.Contains(lesson.LevelId)) || !_access.CanSeeSerie(viewer, lesson.LevelId, lesson.SerieId))
+                return StatusCode(StatusCodes.Status403Forbidden, LockedError());
+            if (await CourseRules.IsLockedAsync(_db, viewer.Student.Id, id, null))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "ACTIVITY_LOCKED", message = "Termine d'abord les étapes précédentes du cours." });
+            if (!await _db.LessonCompletions.AnyAsync(c => c.StudentId == viewer.Student.Id && c.LessonId == id))
+            {
+                _db.LessonCompletions.Add(new LessonCompletion { StudentId = viewer.Student.Id, LessonId = id });
+                try { await _db.SaveChangesAsync(); } catch (DbUpdateException) { _db.ChangeTracker.Clear(); }
+            }
+            return Ok(new { course = await CourseRules.LoadAsync(_db, lesson.ChapterId, viewer.Student.Id) });
         }
 
         // GET /api/lessons/media/{id}/file?exp=&sig= : média d'une fiche via lien signé (lecture seule, jamais en téléchargement).

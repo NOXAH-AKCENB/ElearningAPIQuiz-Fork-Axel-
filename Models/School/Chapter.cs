@@ -21,7 +21,11 @@ namespace ElearningAPI.Models.School
         public Guid? SerieId { get; set; }
         public Serie? Serie { get; set; }
 
+        /// <summary>Cours séquentiel : une étape ne s'ouvre qu'après les étapes obligatoires précédentes.</summary>
+        public bool IsSequential { get; set; }
+
         public List<Lesson> Lessons { get; set; } = new();
+        public List<ChapterActivity> Activities { get; set; } = new();
     }
 
     /// <summary>Fiche de cours d'un chapitre : texte court (titres, listes, formules LaTeX).</summary>
