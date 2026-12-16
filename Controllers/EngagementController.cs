@@ -54,7 +54,7 @@ namespace ElearningAPI.Controllers
             var students = _db.Students.AsNoTracking().Where(s => s.LevelId == me.LevelId && s.IsActive);
             if (bySerie) students = students.Where(s => s.SerieId == me.SerieId);
 
-            var scores = _db.Scores.AsNoTracking().Where(s => students.Any(st => st.Id == s.StudentId));
+            var scores = _db.Scores.AsNoTracking().Where(s => students.Any(st => st.Id == s.StudentId) && s.Quiz.OwnerTeacherId == null);
             if (weekly) { var since = DateTime.UtcNow.AddDays(-7); scores = scores.Where(s => s.TakenAt >= since); }
 
             var best = await scores.GroupBy(s => new { s.StudentId, s.QuizId })

@@ -183,7 +183,7 @@ namespace ElearningAPI.Controllers
         [HttpGet("quizzes")]
         public async Task<IActionResult> Quizzes([FromQuery] string? search, [FromQuery] Guid? levelId, [FromQuery] Guid? subjectId)
         {
-            var q = _db.Quizzes.AsNoTracking().Where(x => x.IsActive && x.Questions.Any());
+            var q = _db.Quizzes.AsNoTracking().Where(x => (x.IsActive || x.OwnerTeacherId == Me) && x.Questions.Any());
             if (levelId.HasValue) q = q.Where(x => x.LevelId == levelId.Value);
             if (subjectId.HasValue) q = q.Where(x => x.SubjectId == subjectId.Value);
             if (!string.IsNullOrWhiteSpace(search))
@@ -191,10 +191,10 @@ namespace ElearningAPI.Controllers
                 var term = search.Trim().ToLower();
                 q = q.Where(x => x.Title.ToLower().Contains(term) || x.Subject.Name.ToLower().Contains(term));
             }
-            var list = await q.OrderBy(x => x.Title.ToLower()).Take(40).Select(x => new
+            var list = await q.OrderByDescending(x => x.OwnerTeacherId == Me).ThenBy(x => x.Title.ToLower()).Take(40).Select(x => new
             {
                 id = x.Id, title = x.Title, durationMinutes = x.DurationMinutes, questionsCount = x.Questions.Count,
-                subjectName = x.Subject.Name, levelName = x.Level.Name,
+                subjectName = x.Subject.Name, levelName = x.Level.Name, mine = x.OwnerTeacherId == Me,
             }).ToListAsync();
             return Ok(list);
         }
@@ -206,7 +206,7 @@ namespace ElearningAPI.Controllers
         {
             var c = await OwnClassAsync(id);
             if (c == null) return NotFound();
-            var quiz = await _db.Quizzes.AsNoTracking().Where(q => q.Id == dto.QuizId && q.IsActive).Select(q => new { q.Id, q.Title }).FirstOrDefaultAsync();
+            var quiz = await _db.Quizzes.AsNoTracking().Where(q => q.Id == dto.QuizId && (q.IsActive || q.OwnerTeacherId == Me)).Select(q => new { q.Id, q.Title }).FirstOrDefaultAsync();
             if (quiz == null) return BadRequest("Quiz introuvable.");
             var due = dto.DueAt?.ToUniversalTime();
             if (due != null && due < DateTime.UtcNow) return BadRequest("La date limite doit être dans le futur.");

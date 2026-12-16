@@ -1074,6 +1074,9 @@ namespace ElearningAPI.Migrations
                     b.Property<Guid>("LevelId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("OwnerTeacherId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("SerieId")
                         .HasColumnType("TEXT");
 
@@ -1089,6 +1092,8 @@ namespace ElearningAPI.Migrations
                     b.HasIndex("ChapterId");
 
                     b.HasIndex("LevelId");
+
+                    b.HasIndex("OwnerTeacherId");
 
                     b.HasIndex("SerieId");
 

@@ -131,6 +131,10 @@ namespace ElearningAPI.Controllers
             await _context.StudentBadges.Where(b => b.StudentId == id).ExecuteDeleteAsync();
             await _context.PushSubscriptions.Where(p => p.UserId == id).ExecuteDeleteAsync();
 
+            // Quiz privés d'un enseignant : supprimés avec son compte (ses devoirs partent avec ses classes).
+            var ownQuizzes = await _context.Quizzes.Include(q => q.Questions).Where(q => q.OwnerTeacherId == id).ToListAsync();
+            foreach (var q in ownQuizzes) { _context.Questions.RemoveRange(q.Questions); _context.Quizzes.Remove(q); }
+
             if (student != null) _context.Students.Remove(student);
             if (admin != null) _context.Admins.Remove(admin);
             if (user != null) _context.Users.Remove(user);

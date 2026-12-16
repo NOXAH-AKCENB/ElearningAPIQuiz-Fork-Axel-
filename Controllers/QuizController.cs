@@ -528,6 +528,7 @@ namespace ElearningAPI.Controllers
                 .Include(q => q.Level)
                 .Include(q => q.Subject)
                 .Include(q => q.Questions)
+                .Where(q => q.OwnerTeacherId == null)
                 .AsQueryable();
 
             if (levelId.HasValue)
@@ -573,6 +574,7 @@ namespace ElearningAPI.Controllers
                 .ThenInclude(z => z.Level)
                 .Include(q => q.Quiz)
                 .ThenInclude(z => z.Subject)
+                .Where(q => q.Quiz.OwnerTeacherId == null)
                 .AsQueryable();
 
             if (quizId.HasValue)

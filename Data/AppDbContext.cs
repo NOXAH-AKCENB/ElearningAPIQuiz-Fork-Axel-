@@ -273,6 +273,7 @@ public class AppDbContext : DbContext
             e.HasIndex(a => new { a.ClassId, a.CreatedAt });
         });
         modelBuilder.Entity<TeacherAccessLog>(e => e.HasIndex(l => new { l.ClassId, l.At }));
+        modelBuilder.Entity<Quizzes>().HasIndex(q => q.OwnerTeacherId);
         modelBuilder.Entity<Quizzes>()
             .HasOne(q => q.Chapter).WithMany().HasForeignKey(q => q.ChapterId).OnDelete(DeleteBehavior.SetNull);
 

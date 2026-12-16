@@ -21,6 +21,7 @@ namespace ElearningAPI.Services
         public const string CodeFiliereRequired = "FILIERE_REQUIRED";
         public const string CodeFiliereLocked = "FILIERE_LOCKED";
         public const string CodeSerieLocked = "SERIE_LOCKED";
+        public const string CodePrivateQuiz = "PRIVATE_QUIZ";
 
         private readonly AppDbContext _db;
         private readonly IConfiguration _config;
@@ -158,6 +159,22 @@ namespace ElearningAPI.Services
         {
             if (viewer.IsAdmin)
                 return new Decision { Allowed = true, Unlimited = true };
+
+            // Quiz privé d'un enseignant : l'enseignant propriétaire, ou un élève membre d'une classe où il est attribué.
+            // Ni abonnement ni quota gratuit : le contenu est celui de l'enseignant.
+            if (itemType == ResourceAccess.TypeQuiz)
+            {
+                var owner = await _db.Quizzes.Where(q => q.Id == itemId).Select(q => q.OwnerTeacherId).FirstOrDefaultAsync();
+                if (owner != null)
+                {
+                    var me = viewer.UserId;
+                    var ok = me != null && (owner == me || await _db.Assignments.AnyAsync(a => a.QuizId == itemId
+                        && a.Class.Members.Any(m => m.StudentId == me)));
+                    return ok
+                        ? new Decision { Allowed = true, Unlimited = true }
+                        : new Decision { Code = CodePrivateQuiz, Message = "Ce quiz est privé : il est réservé aux élèves de la classe de l'enseignant." };
+                }
+            }
 
             if (viewer.IsGuest)
                 return await CheckGuestAsync(viewer.Ip, itemType, itemId, register);

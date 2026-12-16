@@ -212,6 +212,8 @@ namespace ElearningAPI.Controllers.Admin
             var quiz = await _db.Quizzes.FindAsync(quizId);
             if (quiz == null)
                 return NotFound("Quiz not found");
+            if (quiz.OwnerTeacherId != null)
+                return BadRequest("Ce quiz est privé (créé par un enseignant) : il ne peut pas être publié.");
 
             quiz.IsActive = !quiz.IsActive;
             await _db.SaveChangesAsync();

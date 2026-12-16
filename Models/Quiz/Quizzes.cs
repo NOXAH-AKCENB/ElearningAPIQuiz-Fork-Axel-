@@ -29,6 +29,9 @@ namespace ElearningAPI.Models.Quiz
 
         public float Coefficient { get; set; }
         public bool IsActive { get; set; } = true;
+
+        /// <summary>Quiz privé d'un enseignant : jamais listé publiquement (IsActive = false), jouable seulement via un devoir.</summary>
+        public Guid? OwnerTeacherId { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public List<Question> Questions { get; set; } = new();
