@@ -45,6 +45,8 @@ namespace ElearningAPI.Services
             var push = scope.ServiceProvider.GetRequiredService<PushService>();
             var email = scope.ServiceProvider.GetRequiredService<IEmailService>();
 
+            var count = await RemindAssignmentsAsync(db, push, now, ct);
+
             var candidates = await db.Students
                 .Where(s => s.IsActive && s.RemindersEnabled && (s.LastReminderAt == null || s.LastReminderAt < limit))
                 .Where(s => !db.Scores.Any(x => x.StudentId == s.Id && x.TakenAt >= limit)
@@ -53,7 +55,6 @@ namespace ElearningAPI.Services
                 .Where(s => s.CreatedAt < limit)
                 .Take(200).ToListAsync(ct);
 
-            var count = 0;
             foreach (var s in candidates)
             {
                 var first = string.IsNullOrWhiteSpace(s.FirstName) ? s.Name.Split(' ')[0] : s.FirstName;
@@ -70,6 +71,37 @@ namespace ElearningAPI.Services
             }
             await db.SaveChangesAsync(ct);
             return count;
+        }
+
+        /// <summary>Devoirs à rendre dans les 24 h : un rappel (une seule fois) aux élèves qui n'ont pas encore rendu.</summary>
+        private async Task<int> RemindAssignmentsAsync(AppDbContext db, PushService push, DateTime now, CancellationToken ct)
+        {
+            var soon = now.AddHours(24);
+            var due = await db.Assignments
+                .Where(a => a.ReminderSentAt == null && a.DueAt != null && a.DueAt > now && a.DueAt <= soon)
+                .Include(a => a.Quiz).Include(a => a.Class)
+                .Take(100).ToListAsync(ct);
+            var sent = 0;
+            foreach (var a in due)
+            {
+                var members = await db.ClassMembers.Where(m => m.ClassId == a.ClassId)
+                    .Where(m => !db.Scores.Any(x => x.StudentId == m.StudentId && x.QuizId == a.QuizId && x.TakenAt >= a.CreatedAt))
+                    .Select(m => new { m.StudentId, m.Student.Language }).ToListAsync(ct);
+                foreach (var m in members)
+                {
+                    try
+                    {
+                        var en = m.Language == "en";
+                        var title = en ? "Assignment due soon" : "Devoir à rendre bientôt";
+                        var body = en ? $"{a.Class.Name}: {a.Quiz.Title} is due within 24 hours." : $"{a.Class.Name} : « {a.Quiz.Title} » est à rendre dans moins de 24 h.";
+                        if (await push.SendAsync(m.StudentId, title, body, "/app/devoirs") > 0) sent++;
+                    }
+                    catch (Exception ex) { _log.LogWarning(ex, "Rappel de devoir non envoyé"); }
+                }
+                a.ReminderSentAt = now;
+            }
+            await db.SaveChangesAsync(ct);
+            return sent;
         }
     }
 }

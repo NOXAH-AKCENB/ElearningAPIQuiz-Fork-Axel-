@@ -1,5 +1,6 @@
-﻿using ElearningAPI.Models;
+using ElearningAPI.Models;
 using ElearningAPI.Models.Billing;
+using ElearningAPI.Models.Classes;
 using ElearningAPI.Models.Engagement;
 using ElearningAPI.Models.Institutions;
 using ElearningAPI.Models.Epreuve;
@@ -51,6 +52,10 @@ public class AppDbContext : DbContext
     public DbSet<InstitutionLevel> InstitutionLevels { get; set; }
     public DbSet<InstitutionAdmin> InstitutionAdmins { get; set; }
     public DbSet<SchoolAuditLog> SchoolAuditLogs { get; set; }
+    public DbSet<TeacherClass> TeacherClasses { get; set; }
+    public DbSet<ClassMember> ClassMembers { get; set; }
+    public DbSet<Assignment> Assignments { get; set; }
+    public DbSet<TeacherAccessLog> TeacherAccessLogs { get; set; }
     public DbSet<ContentView> ContentViews { get; set; }
     public DbSet<MockExam> MockExams { get; set; }
     public DbSet<MockExamPart> MockExamParts { get; set; }
@@ -248,6 +253,26 @@ public class AppDbContext : DbContext
             e.HasOne(m => m.Lesson).WithMany(l => l.Media).HasForeignKey(m => m.LessonId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(m => new { m.LessonId, m.Order });
         });
+        modelBuilder.Entity<TeacherClass>(e =>
+        {
+            e.HasOne(c => c.Teacher).WithMany().HasForeignKey(c => c.TeacherId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(c => c.JoinCode).IsUnique();
+            e.HasIndex(c => c.TeacherId);
+        });
+        modelBuilder.Entity<ClassMember>(e =>
+        {
+            e.HasKey(m => new { m.ClassId, m.StudentId });
+            e.HasOne(m => m.Class).WithMany(c => c.Members).HasForeignKey(m => m.ClassId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(m => m.Student).WithMany().HasForeignKey(m => m.StudentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(m => m.StudentId);
+        });
+        modelBuilder.Entity<Assignment>(e =>
+        {
+            e.HasOne(a => a.Class).WithMany(c => c.Assignments).HasForeignKey(a => a.ClassId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Quiz).WithMany().HasForeignKey(a => a.QuizId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(a => new { a.ClassId, a.CreatedAt });
+        });
+        modelBuilder.Entity<TeacherAccessLog>(e => e.HasIndex(l => new { l.ClassId, l.At }));
         modelBuilder.Entity<Quizzes>()
             .HasOne(q => q.Chapter).WithMany().HasForeignKey(q => q.ChapterId).OnDelete(DeleteBehavior.SetNull);
 

@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ElearningAPI.DTOs.Users;
@@ -153,7 +153,7 @@ namespace ElearningAPI.Controllers
             var id = User.GetUserId() ?? Guid.Empty;
             var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return Unauthorized();
-            if (!await _context.Students.AnyAsync(s => s.Id == id))
+            if (user.Role != "Teacher" && !await _context.Students.AnyAsync(s => s.Id == id))
                 return BadRequest("Les comptes administrateur et établissement se suppriment en contactant le support.");
             if (!PasswordHasher.Verify(user.PasswordHash, dto?.Password ?? ""))
                 return BadRequest("Mot de passe incorrect.");

@@ -1,4 +1,4 @@
-﻿using ElearningAPI.DTOs;
+using ElearningAPI.DTOs;
 using ElearningAPI.Helpers;
 using ElearningAPI.Models;
 using ElearningAPI.Services;
@@ -205,6 +205,45 @@ namespace ElearningAPI.Controllers
             });
         }
 
+
+        // ---------------- SIGNUP TEACHER ----------------
+        public class TeacherSignupDto
+        {
+            public string Name { get; set; } = "";
+            public string? Email { get; set; }
+            public string? Phone { get; set; }
+            public string Password { get; set; } = "";
+        }
+
+        /// <summary>
+        /// Inscription d'un enseignant. Un enseignant ne voit que les élèves qui rejoignent sa classe avec son code,
+        /// et seulement leurs résultats aux devoirs qu'il attribue.
+        /// </summary>
+        [HttpPost("signup-teacher")]
+        public async Task<IActionResult> SignupTeacher(TeacherSignupDto dto)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Name)) return BadRequest("Name is required");
+            var name = dto.Name.Trim();
+            if (name.Length > 150) return BadRequest("Name is too long");
+            var email = string.IsNullOrWhiteSpace(dto.Email) ? null : dto.Email.Trim();
+            var phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim();
+            if (email == null && phone == null) return BadRequest("Email or phone is required");
+            if (email != null && !email.Contains('@')) return BadRequest("Invalid email");
+            if (string.IsNullOrEmpty(dto.Password) || dto.Password.Length < 8) return BadRequest("Password must have at least 8 characters");
+
+            if (email != null && await _db.Users.AnyAsync(u => u.Email == email)) return BadRequest("Email already exists");
+            if (phone != null && await _db.Users.AnyAsync(u => u.Phone == phone)) return BadRequest("Phone already exists");
+
+            var user = new User
+            {
+                Id = Guid.NewGuid(), Name = name, Email = email, Phone = phone,
+                PasswordHash = PasswordHasher.Hash(dto.Password),
+                Role = "Teacher", UserType = "Teacher", CreatedAt = DateTime.UtcNow,
+            };
+            _db.Users.Add(user);
+            await _db.SaveChangesAsync();
+            return Ok(new { message = "Teacher created successfully", userId = user.Id, role = "Teacher", code = 201 });
+        }
 
         // ---------------- LOGIN ----------------
         [HttpPost("login")]
