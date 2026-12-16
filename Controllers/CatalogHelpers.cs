@@ -56,6 +56,8 @@ namespace ElearningAPI.Controllers
         public string CorrectAnswer { get; set; } = default!;
         public string? UserAnswer { get; set; }
         public bool IsCorrect { get; set; }
+        /// <summary>Crédit de 0 à 1 (points partiels).</summary>
+        public double Credit { get; set; }
         public string? Explanation { get; set; }
         /// <summary>Temps passé sur la question (secondes), si mesuré.</summary>
         public int? Seconds { get; set; }

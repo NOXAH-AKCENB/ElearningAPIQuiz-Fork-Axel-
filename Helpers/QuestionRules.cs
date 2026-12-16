@@ -76,6 +76,60 @@ namespace ElearningAPI.Helpers
                     options = new List<string>();
                     break;
 
+                case QuestionType.Matching:
+                case QuestionType.DragDrop:
+                {
+                    var pairs = AnswerMatcher.ParsePairs(correctAnswer);
+                    if (pairs == null || pairs.Any(p => p == null || p.Count != 2)) return "Renseigne les paires à relier.";
+                    pairs = pairs.Select(p => new List<string> { (p[0] ?? "").Trim(), (p[1] ?? "").Trim() }).ToList();
+                    if (pairs.Count < 2 || pairs.Count > 8) return "Une association comporte entre 2 et 8 paires.";
+                    if (pairs.Any(p => p[0].Length == 0 || p[1].Length == 0)) return "Les deux côtés de chaque paire doivent être remplis.";
+                    if (pairs.Any(p => p[0].Length > 200 || p[1].Length > 200)) return "Un élément est trop long (200 caractères maximum).";
+                    if (pairs.Select(p => AnswerMatcher.Normalize(p[0]).ToLowerInvariant()).Distinct().Count() != pairs.Count) return "Les éléments de gauche doivent être différents.";
+                    if (pairs.Select(p => AnswerMatcher.Normalize(p[1]).ToLowerInvariant()).Distinct().Count() != pairs.Count) return "Les éléments de droite doivent être différents.";
+                    correctAnswer = JsonSerializer.Serialize(pairs);
+                    options = pairs.Select(p => p[0]).Concat(pairs.Select(p => p[1])).ToList();   // gauche puis droite, dans l'ordre juste
+                    break;
+                }
+
+                case QuestionType.Ordering:
+                    if (options.Count < 3 || options.Count > 8) return "Un classement a entre 3 et 8 éléments.";
+                    if (options.Any(string.IsNullOrEmpty)) return "Tous les éléments doivent être remplis.";
+                    if (options.Any(o => o.Length > 200)) return "Un élément est trop long (200 caractères maximum).";
+                    if (options.Distinct(StringComparer.OrdinalIgnoreCase).Count() != options.Count) return "Les éléments doivent être différents.";
+                    correctAnswer = JsonSerializer.Serialize(options);                              // Options = le bon ordre
+                    break;
+
+                case QuestionType.FreeText:
+                {
+                    var accepted = correctAnswer.StartsWith('[') ? AnswerMatcher.ParseList(correctAnswer) : new List<string> { correctAnswer };
+                    if (accepted == null) return "Réponses acceptées invalides.";
+                    accepted = accepted.Select(a => (a ?? "").Trim()).Where(a => a.Length > 0).ToList();
+                    if (accepted.Count == 0) return "Indique au moins une réponse acceptée.";
+                    if (accepted.Count > 10) return "10 réponses acceptées au plus.";
+                    if (accepted.Any(a => a.Length > 200)) return "Une réponse acceptée est trop longue (200 caractères maximum).";
+                    accepted = accepted.GroupBy(AnswerMatcher.TextKey).Select(g => g.First()).ToList();
+                    correctAnswer = JsonSerializer.Serialize(accepted);
+                    options = new List<string>();
+                    break;
+                }
+
+                case QuestionType.FillBlanks:
+                {
+                    var blanks = FillBlanksHelper.Extract(f.Statement ?? "");
+                    if (blanks.Count < 1 || blanks.Count > 8) return "Un texte à trous comporte entre 1 et 8 trous : écris-les {{réponse}} dans l'énoncé.";
+                    if (blanks.Any(b => b.Count == 0)) return "Un trou est vide.";
+                    if (blanks.Any(b => b.Any(a => a.Length > 100))) return "Une réponse de trou est trop longue (100 caractères maximum).";
+                    var distractors = options.Where(o => o.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (distractors.Count > 6) return "6 mots intrus au plus.";
+                    if (distractors.Any(o => o.Length > 100)) return "Un mot intrus est trop long (100 caractères maximum).";
+                    var all = blanks.SelectMany(b => b).Select(AnswerMatcher.TextKey).ToHashSet();
+                    if (distractors.Any(o => all.Contains(AnswerMatcher.TextKey(o)))) return "Un mot intrus est aussi une bonne réponse.";
+                    correctAnswer = JsonSerializer.Serialize(blanks);
+                    options = distractors;
+                    break;
+                }
+
                 default:
                     return "Type de question inconnu.";
             }

@@ -1,4 +1,4 @@
-﻿using ElearningAPI.Helpers;
+using ElearningAPI.Helpers;
 using ElearningAPI.DTOs.Quiz;
 using ElearningAPI.Models;
 using ElearningAPI.Models.Quiz;
@@ -162,14 +162,18 @@ namespace ElearningAPI.Controllers
                 QuizId = quiz.Id,
                 Title = quiz.Title,
                 DurationMinutes = quiz.DurationMinutes,
-                Questions = quiz.Questions.Select(q => new QuizQuestionDto
+                Questions = quiz.Questions.Select(q =>
                 {
-                    QuestionId = q.Id,
-                    Statement = q.Statement,
-                    Options = q.Options,
-                    Type = q.Type,
-                    ImageUrl = q.ImageUrl,
-                    Unit = q.Unit
+                    var shown = QuestionDelivery.Present(q.Type, q.Statement, q.Options, q.CorrectAnswer);
+                    return new QuizQuestionDto
+                    {
+                        QuestionId = q.Id,
+                        Statement = shown.Statement,
+                        Options = shown.Options,
+                        Type = q.Type,
+                        ImageUrl = q.ImageUrl,
+                        Unit = q.Unit
+                    };
                 }).ToList()
             });
         }
@@ -190,7 +194,8 @@ namespace ElearningAPI.Controllers
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
 
-            bool correct = AnswerMatcher.Matches(question, dto.Answer);
+            var credit = AnswerMatcher.Grade(question, dto.Answer);
+            bool correct = credit >= 1 - 1e-9;
 
             // Élève connecté : la réponse compte pour « mes erreurs ».
             var studentId = CurrentStudentId();
@@ -212,6 +217,7 @@ namespace ElearningAPI.Controllers
             return Ok(new AnswerFeedbackDto
             {
                 Correct = correct,
+                Credit = Math.Round(credit, 3),
                 Explanation = question.Explanation,
                 CorrectAnswer = question.CorrectAnswer
             });
@@ -249,9 +255,10 @@ namespace ElearningAPI.Controllers
             int correct = corrections.Count(c => c.IsCorrect);
             int wrong = corrections.Count - correct;
 
+            // Les formats composés (association, classement, trous) rapportent des points partiels.
             float scoreValue = quiz.Questions.Count == 0
                 ? 0
-                : (float)Math.Round(correct * 100.0 / quiz.Questions.Count, 1);
+                : (float)Math.Round(corrections.Sum(c => c.Credit) * 100.0 / quiz.Questions.Count, 1);
 
             var isStudent = isAuthenticated && User.IsInRole("Student");
 
@@ -351,7 +358,7 @@ namespace ElearningAPI.Controllers
                 .Where(q => ids.Contains(q.Id) && q.Quiz.IsActive)
                 .Select(q => new
                 {
-                    q.Id, q.Statement, q.Options, q.Type, q.ImageUrl, q.Unit, q.QuizId,
+                    q.Id, q.Statement, q.Options, q.CorrectAnswer, q.Type, q.ImageUrl, q.Unit, q.QuizId,
                     QuizTitle = q.Quiz.Title,
                     SubjectId = q.Quiz.SubjectId, SubjectName = q.Quiz.Subject.Name,
                     LevelId = q.Quiz.LevelId, LevelName = q.Quiz.Level.Name,
@@ -364,8 +371,8 @@ namespace ElearningAPI.Controllers
                 .Select(q => new
                 {
                     questionId = q.Id,
-                    statement = q.Statement,
-                    options = q.Options,
+                    statement = QuestionDelivery.Present(q.Type, q.Statement, q.Options, q.CorrectAnswer).Statement,
+                    options = QuestionDelivery.Present(q.Type, q.Statement, q.Options, q.CorrectAnswer).Options,
                     type = q.Type,
                     imageUrl = q.ImageUrl,
                     unit = q.Unit,
@@ -437,7 +444,7 @@ namespace ElearningAPI.Controllers
                 .Where(q => pickIds.Contains(q.Id) && q.Quiz.IsActive)
                 .Select(q => new
                 {
-                    q.Id, q.Statement, q.Options, q.Type, q.ImageUrl, q.Unit, q.QuizId,
+                    q.Id, q.Statement, q.Options, q.CorrectAnswer, q.Type, q.ImageUrl, q.Unit, q.QuizId,
                     QuizTitle = q.Quiz.Title, SubjectId = q.Quiz.SubjectId, SubjectName = q.Quiz.Subject.Name,
                     LevelId = q.Quiz.LevelId, LevelName = q.Quiz.Level.Name, ChapterId = q.Quiz.ChapterId,
                 }).ToListAsync();
@@ -448,7 +455,9 @@ namespace ElearningAPI.Controllers
                 var st = dueStates.First(x => x.QuestionId == q.Id);
                 return new
                 {
-                    questionId = q.Id, statement = q.Statement, options = q.Options, type = q.Type, imageUrl = q.ImageUrl, unit = q.Unit,
+                    questionId = q.Id,
+                    statement = QuestionDelivery.Present(q.Type, q.Statement, q.Options, q.CorrectAnswer).Statement,
+                    options = QuestionDelivery.Present(q.Type, q.Statement, q.Options, q.CorrectAnswer).Options, type = q.Type, imageUrl = q.ImageUrl, unit = q.Unit,
                     quizId = q.QuizId, quizTitle = q.QuizTitle, subjectId = q.SubjectId, subjectName = q.SubjectName,
                     levelId = q.LevelId, levelName = q.LevelName,
                     chapterId = q.ChapterId,
@@ -484,7 +493,8 @@ namespace ElearningAPI.Controllers
             return questions.Select(q =>
             {
                 byQuestion.TryGetValue(q.Id, out var userAnswer);
-                var isCorrect = AnswerMatcher.Matches(q, userAnswer);
+                var credit = AnswerMatcher.Grade(q, userAnswer);
+                var isCorrect = credit >= 1 - 1e-9;
 
                 return new QuestionCorrectionDto
                 {
@@ -497,6 +507,7 @@ namespace ElearningAPI.Controllers
                     CorrectAnswer = q.CorrectAnswer,
                     UserAnswer = userAnswer,
                     IsCorrect = isCorrect,
+                    Credit = Math.Round(credit, 3),
                     Explanation = q.Explanation,
                     Seconds = secondsByQuestion.GetValueOrDefault(q.Id)
                 };

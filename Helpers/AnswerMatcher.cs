@@ -17,13 +17,100 @@ namespace ElearningAPI.Helpers
 
         public static string Normalize(string? value) => Spaces.Replace((value ?? string.Empty).Trim(), " ");
 
-        /// <summary>Correction d'une réponse selon le type de la question.</summary>
-        public static bool Matches(Question q, string? given) => q.Type switch
+        /// <summary>Correction d'une réponse selon le type de la question (juste = crédit complet).</summary>
+        public static bool Matches(Question q, string? given) => Grade(q, given) >= 1 - 1e-9;
+
+        /// <summary>
+        /// Crédit obtenu de 0 à 1. Les formats composés (association, classement, texte à trous) donnent des
+        /// points partiels : part des paires, des positions ou des trous justes.
+        /// </summary>
+        public static double Grade(Question q, string? given) => q.Type switch
         {
-            QuestionType.MultipleChoice => MatchesMultiple(q.CorrectAnswer, given),
-            QuestionType.Numeric => MatchesNumeric(q.CorrectAnswer, q.Tolerance, q.Unit, given),
-            _ => Matches(q.CorrectAnswer, given),
+            QuestionType.MultipleChoice => MatchesMultiple(q.CorrectAnswer, given) ? 1 : 0,
+            QuestionType.Numeric => MatchesNumeric(q.CorrectAnswer, q.Tolerance, q.Unit, given) ? 1 : 0,
+            QuestionType.Matching or QuestionType.DragDrop => GradePairs(q.CorrectAnswer, given),
+            QuestionType.Ordering => GradeOrder(q.CorrectAnswer, given),
+            QuestionType.FreeText => GradeFreeText(q.CorrectAnswer, given),
+            QuestionType.FillBlanks => GradeBlanks(q.CorrectAnswer, given),
+            _ => Matches(q.CorrectAnswer, given) ? 1 : 0,
         };
+
+        private static readonly string AccentFrom = "àáâãäåçèéêëìíîïñòóôõöùúûüýÿœæ";
+        private static readonly string AccentTo   = "aaaaaaceeeeiiiinooooouuuuyyoa";
+
+        /// <summary>Clé de comparaison d'une saisie libre : casse, accents, ponctuation de bord et espaces ignorés (formules LaTeX : casse conservée).</summary>
+        public static string TextKey(string? value)
+        {
+            var t = Normalize(value);
+            if (t.Contains('$') || t.Contains('\\')) return t;
+            var sb = new System.Text.StringBuilder(t.Length);
+            foreach (var ch in t.ToLowerInvariant())
+            {
+                var i = AccentFrom.IndexOf(ch);
+                sb.Append(i >= 0 ? AccentTo[i] : ch);
+            }
+            return Spaces.Replace(sb.ToString().Trim(' ', '.', ',', ';', ':', '!', '?', '"', '\'', '«', '»', '\u2019'), " ");
+        }
+
+        public static List<List<string>>? ParsePairs(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try { return JsonSerializer.Deserialize<List<List<string>>>(json); }
+            catch (JsonException) { return null; }
+        }
+
+        private static double GradePairs(string? correctJson, string? givenJson)
+        {
+            var correct = ParsePairs(correctJson);
+            var given = ParsePairs(givenJson);
+            if (correct == null || correct.Count == 0 || given == null) return 0;
+            var expected = correct.Where(p => p.Count == 2).ToDictionary(p => Key(p[0]), p => Key(p[1]));
+            var seen = new HashSet<string>();
+            var good = 0;
+            foreach (var p in given)
+            {
+                if (p == null || p.Count != 2) continue;
+                var left = Key(p[0]);
+                if (!seen.Add(left)) return 0;                       // un même élément relié deux fois : réponse invalide
+                if (expected.TryGetValue(left, out var right) && right == Key(p[1])) good++;
+            }
+            return expected.Count == 0 ? 0 : (double)good / expected.Count;
+        }
+
+        private static double GradeOrder(string? correctJson, string? givenJson)
+        {
+            var correct = ParseList(correctJson);
+            var given = ParseList(givenJson);
+            if (correct == null || correct.Count == 0 || given == null || given.Count != correct.Count) return 0;
+            var good = 0;
+            for (var i = 0; i < correct.Count; i++) if (Key(correct[i]) == Key(given[i])) good++;
+            return (double)good / correct.Count;
+        }
+
+        private static double GradeFreeText(string? correctJson, string? given)
+        {
+            var accepted = ParseList(correctJson);
+            if (accepted == null || string.IsNullOrWhiteSpace(given)) return 0;
+            var key = TextKey(given);
+            return key.Length > 0 && accepted.Any(a => TextKey(a) == key) ? 1 : 0;
+        }
+
+        /// <summary>CorrectAnswer d'un texte à trous : tableau (un par trou) de tableaux de réponses acceptées.</summary>
+        public static List<List<string>>? ParseBlanks(string? json) => ParsePairs(json);
+
+        private static double GradeBlanks(string? correctJson, string? givenJson)
+        {
+            var blanks = ParseBlanks(correctJson);
+            var given = ParseList(givenJson);
+            if (blanks == null || blanks.Count == 0 || given == null) return 0;
+            var good = 0;
+            for (var i = 0; i < blanks.Count && i < given.Count; i++)
+            {
+                var key = TextKey(given[i]);
+                if (key.Length > 0 && blanks[i].Any(a => TextKey(a) == key)) good++;
+            }
+            return (double)good / blanks.Count;
+        }
 
         private static string Key(string value)
         {
