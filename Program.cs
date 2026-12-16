@@ -4,6 +4,7 @@ using ElearningAPI.Settings;
 using ElearningAPI.Helpers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
@@ -88,7 +89,27 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = builder.Configuration["Jwt:Audience"],
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key))
     };
+
+    // Un compte désactivé (admin, école) ou supprimé perd l'accès tout de suite, sans attendre l'expiration du jeton (1 h).
+    // Résultat mis en cache 30 s pour ne pas interroger la base à chaque requête.
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async ctx =>
+        {
+            var id = ctx.Principal?.GetUserId();
+            if (id == null) { ctx.Fail("Invalid token"); return; }
+            var cache = ctx.HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
+            if (!cache.TryGetValue($"acct-active:{id}", out bool active))
+            {
+                var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                active = await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.IsActive);
+                cache.Set($"acct-active:{id}", active, TimeSpan.FromSeconds(30));
+            }
+            if (!active) ctx.Fail("Account disabled or deleted");
+        }
+    };
 });
+builder.Services.AddMemoryCache();
 
 // Swagger + JWT
 builder.Services.AddEndpointsApiExplorer();

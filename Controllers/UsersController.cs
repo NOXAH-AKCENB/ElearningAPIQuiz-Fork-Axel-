@@ -12,10 +12,12 @@ namespace ElearningAPI.Controllers
     public class UsersController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache _cache;
 
-        public UsersController(AppDbContext context)
+        public UsersController(AppDbContext context, Microsoft.Extensions.Caching.Memory.IMemoryCache cache)
         {
             _context = context;
+            _cache = cache;
         }
 
         // ----------------------------------------------------
@@ -113,6 +115,7 @@ namespace ElearningAPI.Controllers
         /// <summary>Efface un compte et ses données personnelles. Renvoie (trouvé, était élève).</summary>
         private async Task<(bool, bool)> EraseAccountAsync(Guid id)
         {
+            _cache.Remove($"acct-active:{id}");
             // Un même compte existe dans Users ET dans Students ou Admins :
             // il faut supprimer toutes les lignes.
             var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
@@ -154,6 +157,7 @@ namespace ElearningAPI.Controllers
 
             await _context.SaveChangesAsync();
 
+            _cache.Remove($"acct-active:{id}");
             return (true, student != null);
         }
 
@@ -221,6 +225,7 @@ namespace ElearningAPI.Controllers
                 t.RevokedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
+            _cache.Remove($"acct-active:{id}");
 
             return Ok(new { message = $"{found} account disabled successfully" });
         }
@@ -237,6 +242,7 @@ namespace ElearningAPI.Controllers
                 return NotFound("User not found");
 
             await _context.SaveChangesAsync();
+            _cache.Remove($"acct-active:{id}");
 
             return Ok(new { message = $"{found} account enabled successfully" });
         }

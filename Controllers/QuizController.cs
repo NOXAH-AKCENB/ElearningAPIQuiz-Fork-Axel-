@@ -195,6 +195,9 @@ namespace ElearningAPI.Controllers
             var decision = await QuizAccessAsync(question.QuizId, owner.LevelId, register: false, owner.SerieId);
             if (!decision.Allowed)
                 return StatusCode(StatusCodes.Status403Forbidden, decision.ToError());
+            // Un test verrouillé d'un cours ne dévoile pas ses réponses avant l'étape précédente.
+            if (CurrentStudentId() is { } lockedSid && await CourseRules.IsLockedAsync(_db, lockedSid, null, question.QuizId))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "ACTIVITY_LOCKED", message = "Termine d'abord les étapes précédentes du cours." });
 
             var credit = AnswerMatcher.Grade(question, dto.Answer);
             bool correct = credit >= 1 - 1e-9;

@@ -17,7 +17,8 @@ namespace ElearningAPI.Controllers
     public class SchoolController : ControllerBase, Microsoft.AspNetCore.Mvc.Filters.IAsyncActionFilter
     {
         private readonly AppDbContext _db;
-        public SchoolController(AppDbContext db) => _db = db;
+        private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache _cache;
+        public SchoolController(AppDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache cache) { _db = db; _cache = cache; }
 
         // Compte créé par un administrateur : le mot de passe provisoire doit d'abord être changé.
         [NonAction] public async Task OnActionExecutionAsync(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context, Microsoft.AspNetCore.Mvc.Filters.ActionExecutionDelegate next)
@@ -332,6 +333,7 @@ namespace ElearningAPI.Controllers
             if (dto.Suspended)
                 foreach (var t in await _db.RefreshTokens.Where(r => r.UserId == studentId && r.RevokedAt == null).ToListAsync()) t.RevokedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
+            _cache.Remove($"acct-active:{studentId}");
             await AuditAsync(id.Value, dto.Suspended ? "suspend" : "reactivate", s.Id, s.Name);
             return Ok(new { suspended = dto.Suspended });
         }
