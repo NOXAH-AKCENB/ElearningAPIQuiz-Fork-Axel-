@@ -135,6 +135,19 @@ namespace ElearningAPI.Controllers
             var ownQuizzes = await _context.Quizzes.Include(q => q.Questions).Where(q => q.OwnerTeacherId == id).ToListAsync();
             foreach (var q in ownQuizzes) { _context.Questions.RemoveRange(q.Questions); _context.Quizzes.Remove(q); }
 
+            // Groupes d'étude : le plus ancien autre membre reprend le groupe ; sans autre membre, le groupe disparaît.
+            if (student != null)
+            {
+                var owned = await _context.StudyGroups.Where(g => g.OwnerId == id).ToListAsync();
+                foreach (var g in owned)
+                {
+                    var next = await _context.GroupMembers.Where(m => m.GroupId == g.Id && m.StudentId != id).OrderBy(m => m.JoinedAt).Select(m => (Guid?)m.StudentId).FirstOrDefaultAsync();
+                    if (next == null) _context.StudyGroups.Remove(g); else g.OwnerId = next.Value;
+                }
+                await _context.SaveChangesAsync();
+                await _context.GroupReports.Where(r => r.ReporterId == id).ExecuteDeleteAsync();
+            }
+
             if (student != null) _context.Students.Remove(student);
             if (admin != null) _context.Admins.Remove(admin);
             if (user != null) _context.Users.Remove(user);

@@ -1,6 +1,7 @@
 using ElearningAPI.Models;
 using ElearningAPI.Models.Billing;
 using ElearningAPI.Models.Classes;
+using ElearningAPI.Models.Groups;
 using ElearningAPI.Models.Engagement;
 using ElearningAPI.Models.Institutions;
 using ElearningAPI.Models.Epreuve;
@@ -55,6 +56,12 @@ public class AppDbContext : DbContext
     public DbSet<TeacherClass> TeacherClasses { get; set; }
     public DbSet<ClassMember> ClassMembers { get; set; }
     public DbSet<Assignment> Assignments { get; set; }
+    public DbSet<StudyGroup> StudyGroups { get; set; }
+    public DbSet<GroupMember> GroupMembers { get; set; }
+    public DbSet<GroupBan> GroupBans { get; set; }
+    public DbSet<GroupActivity> GroupActivities { get; set; }
+    public DbSet<GroupPost> GroupPosts { get; set; }
+    public DbSet<GroupReport> GroupReports { get; set; }
     public DbSet<TeacherAccessLog> TeacherAccessLogs { get; set; }
     public DbSet<ContentView> ContentViews { get; set; }
     public DbSet<MockExam> MockExams { get; set; }
@@ -288,6 +295,43 @@ public class AppDbContext : DbContext
             e.HasOne(a => a.Class).WithMany(c => c.Assignments).HasForeignKey(a => a.ClassId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(a => a.Quiz).WithMany().HasForeignKey(a => a.QuizId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(a => new { a.ClassId, a.CreatedAt });
+        });
+        modelBuilder.Entity<StudyGroup>(e =>
+        {
+            e.HasOne(g => g.Owner).WithMany().HasForeignKey(g => g.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(g => g.JoinCode).IsUnique();
+            e.HasIndex(g => g.OwnerId);
+        });
+        modelBuilder.Entity<GroupMember>(e =>
+        {
+            e.HasKey(m => new { m.GroupId, m.StudentId });
+            e.HasOne(m => m.Group).WithMany(g => g.Members).HasForeignKey(m => m.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(m => m.Student).WithMany().HasForeignKey(m => m.StudentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(m => m.StudentId);
+        });
+        modelBuilder.Entity<GroupBan>(e =>
+        {
+            e.HasKey(b => new { b.GroupId, b.StudentId });
+            e.HasOne(b => b.Group).WithMany().HasForeignKey(b => b.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(b => b.Student).WithMany().HasForeignKey(b => b.StudentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<GroupActivity>(e =>
+        {
+            e.HasOne(a => a.Group).WithMany(g => g.Activities).HasForeignKey(a => a.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Quiz).WithMany().HasForeignKey(a => a.QuizId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(a => new { a.GroupId, a.CreatedAt });
+        });
+        modelBuilder.Entity<GroupPost>(e =>
+        {
+            e.HasOne(p => p.Group).WithMany(g => g.Posts).HasForeignKey(p => p.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(p => p.Author).WithMany().HasForeignKey(p => p.AuthorId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(p => new { p.GroupId, p.CreatedAt });
+        });
+        modelBuilder.Entity<GroupReport>(e =>
+        {
+            e.HasOne(r => r.Post).WithMany(p => p.Reports).HasForeignKey(r => r.PostId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.PostId, r.ReporterId }).IsUnique();
+            e.HasIndex(r => r.ResolvedAt);
         });
         modelBuilder.Entity<TeacherAccessLog>(e => e.HasIndex(l => new { l.ClassId, l.At }));
         modelBuilder.Entity<Quizzes>().HasIndex(q => q.OwnerTeacherId);
