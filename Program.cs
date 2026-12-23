@@ -185,6 +185,7 @@ builder.Services.AddScoped<InstitutionService>();
 builder.Services.AddHttpClient<FcmClient>();
 builder.Services.AddScoped<PushService>();
 builder.Services.AddHostedService<ReminderService>();
+builder.Services.AddHostedService<PaymentReconcileService>();
 builder.Services.AddSingleton<SchoolDigestService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SchoolDigestService>());
 builder.Services.AddHttpClient<FapshiClient>();
